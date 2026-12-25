@@ -38,16 +38,16 @@ An authentic **PlayStation 5 ("Prospero UI") Home Screen Launcher** for Android 
 - JDK 17+
 - Android SDK Platform 36 (`compileSdk = 36`, `minSdk = 26`)
 
-### Build Debug APK & Run Unit Tests
+### Build Optimized APK & Run Unit Tests
 ```bash
-./gradlew testDebugUnitTest assembleDebug
+./gradlew testDebugUnitTest assembleRelease
 ```
 
-The installable APK is generated at:
+The R8-optimized, ready-to-install APK is generated at:
 ```text
-app/build/outputs/apk/debug/app-debug.apk
+app/build/outputs/apk/release/app-release.apk
 ```
 
 ### Set as Your Phone's Default Home Launcher
-1. Install `app-debug.apk` on your Android phone (`adb install app/build/outputs/apk/debug/app-debug.apk`).
+1. Install `app-release.apk` on your Android phone (`adb install app/build/outputs/apk/release/app-release.apk`).
 2. Open **PS5 Launcher** and tap the **"Set as Default Home"** console setup card (or go to **PS5 Settings → Default Home Launcher**) and select **PS5 Launcher**.
