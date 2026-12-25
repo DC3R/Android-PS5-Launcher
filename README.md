@@ -2,6 +2,14 @@
 
 An authentic **PlayStation 5 ("Prospero UI") Home Screen Launcher** for Android phones built with **Kotlin** and **Jetpack Compose**. Designed to make navigating your phone feel like using a PS5—whether one-handed in portrait or docked widescreen in landscape with a DualSense / Backbone controller.
 
+## Download & Install on Your Phone
+
+- **Direct APK Link**: [**Download `PS5-Launcher.apk` (v1.0.0 — 1.4 MB)**](https://github.com/DC3R/Android-PS5-Launcher/raw/main/releases/PS5-Launcher.apk)
+- **From the GitHub Mobile App**:
+  1. Refresh the repo page and tap **Releases** → **PS5 Android Launcher v1.0.0** → tap **`PS5-Launcher.apk`** under **Assets** *(or tap **Browse code** → **`releases`** → **`PS5-Launcher.apk`** → **`⋮`** → **Download**)*.
+  2. Open the downloaded **`PS5-Launcher.apk`** on your phone (enable *Install unknown apps* if Android prompts you) and tap **Install**.
+  3. Open **PS5 Launcher** and tap **Set as Default Home**.
+
 ## Highlights
 
 - **Adaptive Portrait & Landscape PS5 Layout**

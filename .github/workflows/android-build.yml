@@ -3,14 +3,32 @@ name: Build PS5 Launcher APK
 on:
   push:
     branches: [ "main" ]
+    tags: [ "v*" ]
   pull_request:
     branches: [ "main" ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
+  attach-release-apk:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Attach PS5-Launcher.apk to v1.0.0 Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ -f "releases/PS5-Launcher.apk" ] && gh release view v1.0.0 >/dev/null 2>&1; then
+            gh release upload v1.0.0 releases/PS5-Launcher.apk --clobber
+          fi
+
   build:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -25,12 +43,14 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Run unit tests & build optimized APK
-        run: ./gradlew testDebugUnitTest assembleDebug assembleRelease
+        run: |
+          ./gradlew testDebugUnitTest assembleDebug assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk PS5-Launcher.apk
 
-      - name: Upload PS5 Launcher APK
+      - name: Upload PS5 Launcher APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: ps5-launcher-apk
           path: |
-            app/build/outputs/apk/release/app-release.apk
+            PS5-Launcher.apk
             app/build/outputs/apk/debug/app-debug.apk
