@@ -8,6 +8,7 @@ import com.dc3r.ps5launcher.audio.NoOpPs5Feedback
 import com.dc3r.ps5launcher.audio.Ps5Feedback
 import com.dc3r.ps5launcher.data.AppCatalogDataSource
 import com.dc3r.ps5launcher.data.LauncherStateStore
+import com.dc3r.ps5launcher.data.OneUiDockSelector
 import com.dc3r.ps5launcher.input.ConnectedControllerInfo
 import com.dc3r.ps5launcher.input.Ps5ControllerInput
 import com.dc3r.ps5launcher.input.Ps5InputAction
@@ -18,6 +19,7 @@ import com.dc3r.ps5launcher.model.HomeCarouselItem
 import com.dc3r.ps5launcher.model.LauncherApp
 import com.dc3r.ps5launcher.model.LauncherPersistedState
 import com.dc3r.ps5launcher.model.LauncherSettings
+import com.dc3r.ps5launcher.model.LayoutStyle
 import com.dc3r.ps5launcher.model.LibraryFilter
 import com.dc3r.ps5launcher.model.LibrarySort
 import com.dc3r.ps5launcher.model.OrientationMode
@@ -80,6 +82,7 @@ sealed interface Ps5Overlay {
 enum class AppOptionAction {
     LAUNCH,
     TOGGLE_PIN,
+    TOGGLE_DOCK,
     SWITCH_CATEGORY,
     SET_CUSTOM_ART,
     CLEAR_CUSTOM_ART,
@@ -106,7 +109,13 @@ sealed interface LauncherEffect {
 data class LauncherUiState(
     val isLoading: Boolean = true,
     val activeTab: Ps5Tab = Ps5Tab.GAMES,
+    val activeHomePage: Int = 0, // 0 = Home, 1 = Games, 2 = Media
+    val oneUiSelectedIndex: Int = 0,
     val allApps: List<LauncherApp> = emptyList(),
+    val dockApps: List<LauncherApp> = emptyList(),
+    val homeGridApps: List<LauncherApp> = emptyList(),
+    val gamesApps: List<LauncherApp> = emptyList(),
+    val mediaApps: List<LauncherApp> = emptyList(),
     val carouselItems: List<HomeCarouselItem> = emptyList(),
     val selectedCarouselIndex: Int = 0,
     val focusZone: HomeFocusZone = HomeFocusZone.CAROUSEL,
@@ -122,14 +131,33 @@ data class LauncherUiState(
     val focusedItem: HomeCarouselItem?
         get() = carouselItems.getOrNull(selectedCarouselIndex)
 
+    val activeOneUiPageApps: List<LauncherApp>
+        get() = when (activeHomePage) {
+            0 -> homeGridApps
+            1 -> gamesApps
+            else -> mediaApps
+        }
+
     val focusedApp: LauncherApp?
-        get() = (focusedItem as? HomeCarouselItem.AppTile)?.app
+        get() = if (settings.layoutStyle == LayoutStyle.ONE_UI_PS5) {
+            activeOneUiPageApps.getOrNull(oneUiSelectedIndex)
+                ?: recentApps.firstOrNull()
+                ?: gamesApps.firstOrNull()
+                ?: mediaApps.firstOrNull()
+        } else {
+            (focusedItem as? HomeCarouselItem.AppTile)?.app
+        }
+
+    val quickResumeApp: LauncherApp?
+        get() = recentApps.firstOrNull()
+            ?: gamesApps.firstOrNull()
+            ?: homeGridApps.firstOrNull()
 
     val gamesCount: Int
-        get() = allApps.count { !it.isHidden && it.effectiveTab == Ps5Tab.GAMES }
+        get() = gamesApps.size
 
     val mediaCount: Int
-        get() = allApps.count { !it.isHidden && it.effectiveTab == Ps5Tab.MEDIA }
+        get() = mediaApps.size
 
     fun filteredLibraryApps(filter: LibraryFilter, sort: LibrarySort): List<LauncherApp> {
         val base = when (filter) {
@@ -179,8 +207,15 @@ data class LauncherUiState(
             add(
                 AppOptionEntry(
                     action = AppOptionAction.TOGGLE_PIN,
-                    label = if (app.isPinned) "Unpin from Home" else "Keep in Home (Pin)",
-                    subtitle = if (app.isPinned) "Allow app to rotate out of Home row" else "Anchor tile to the front of ${app.effectiveTab.title}"
+                    label = if (app.isPinned) "Unpin from Home" else "Pin to Home Screen",
+                    subtitle = if (app.isPinned) "Remove from Home favorites grid" else "Keep on your main Home screen & front of ${app.effectiveTab.title}"
+                )
+            )
+            add(
+                AppOptionEntry(
+                    action = AppOptionAction.TOGGLE_DOCK,
+                    label = if (app.isDocked) "Remove from Bottom Dock" else "Pin to Bottom Dock",
+                    subtitle = if (app.isDocked) "Remove from your quick-access phone dock" else "Keep in your bottom One UI dock bar (up to 4 apps)"
                 )
             )
             val targetTab = if (app.effectiveTab == Ps5Tab.GAMES) Ps5Tab.MEDIA else Ps5Tab.GAMES
@@ -297,10 +332,12 @@ class LauncherViewModel(
     ) {
         val current = _uiState.value
         val pinIndexMap = persisted.pinnedPackages.withIndex().associate { it.value to it.index }
+        val customDockIndexMap = persisted.dockPackages.withIndex().associate { it.value to it.index }
 
-        val mergedApps = rawApps.map { raw ->
+        val preliminaryApps = rawApps.map { raw ->
             val usage = persisted.usageRecords[raw.packageName]
             val pinIdx = pinIndexMap[raw.packageName]
+            val dockIdx = customDockIndexMap[raw.packageName]
             LauncherApp(
                 packageName = raw.packageName,
                 activityName = raw.activityName,
@@ -310,6 +347,8 @@ class LauncherViewModel(
                 categoryOverride = persisted.categoryOverrides[raw.packageName],
                 isPinned = pinIdx != null,
                 pinOrder = pinIdx ?: Int.MAX_VALUE,
+                isDocked = persisted.hasCustomizedDock && dockIdx != null,
+                dockOrder = if (persisted.hasCustomizedDock) dockIdx ?: Int.MAX_VALUE else Int.MAX_VALUE,
                 isHidden = raw.packageName in persisted.hiddenPackages,
                 customBackdropUri = persisted.customBackdropUris[raw.packageName],
                 versionName = raw.versionName,
@@ -322,11 +361,65 @@ class LauncherViewModel(
             )
         }
 
+        val visiblePreliminary = preliminaryApps.filter { !it.isHidden }
+        val resolvedDockPackages = if (persisted.hasCustomizedDock) {
+            persisted.dockPackages.filter { pkg -> visiblePreliminary.any { it.packageName == pkg } }
+        } else {
+            OneUiDockSelector.selectDefaultDockApps(visiblePreliminary, maxCount = 4)
+                .map { it.packageName }
+        }
+        val finalDockIndexMap = resolvedDockPackages.withIndex().associate { it.value to it.index }
+
+        val mergedApps = preliminaryApps.map { app ->
+            val dockIdx = finalDockIndexMap[app.packageName]
+            app.copy(
+                isDocked = dockIdx != null,
+                dockOrder = dockIdx ?: Int.MAX_VALUE
+            )
+        }
+
+        val visibleApps = mergedApps.filter { !it.isHidden }
+        val dockApps = visibleApps
+            .filter { it.isDocked }
+            .sortedBy { it.dockOrder }
+
+        val gamesApps = visibleApps
+            .filter { it.effectiveTab == Ps5Tab.GAMES }
+            .sortedWith(
+                compareByDescending<LauncherApp> { it.isPinned }
+                    .thenBy { it.pinOrder }
+                    .thenByDescending { it.lastLaunchedMillis }
+                    .thenBy { it.label.lowercase() }
+            )
+
+        val mediaApps = visibleApps
+            .filter { it.effectiveTab == Ps5Tab.MEDIA }
+            .sortedWith(
+                compareByDescending<LauncherApp> { it.isPinned }
+                    .thenBy { it.pinOrder }
+                    .thenByDescending { it.lastLaunchedMillis }
+                    .thenBy { it.label.lowercase() }
+            )
+
+        val nonDockedVisible = visibleApps.filter { !it.isDocked }
+        val pinnedHome = nonDockedVisible
+            .filter { it.isPinned }
+            .sortedBy { it.pinOrder }
+        val autoFillHome = nonDockedVisible
+            .filter { !it.isPinned }
+            .sortedWith(
+                compareByDescending<LauncherApp> { it.lastLaunchedMillis }
+                    .thenByDescending { it.launchCount }
+                    .thenByDescending { it.effectiveTab == Ps5Tab.GAMES }
+                    .thenBy { it.label.lowercase() }
+            )
+        val homeGridApps = (pinnedHome + autoFillHome).take(max(8, pinnedHome.size))
+
         var targetTab = current.activeTab
         if (markLoaded && !hasAutoSelectedInitialTab && mergedApps.isNotEmpty()) {
             hasAutoSelectedInitialTab = true
-            val hasGames = mergedApps.any { !it.isHidden && it.effectiveTab == Ps5Tab.GAMES }
-            val hasMedia = mergedApps.any { !it.isHidden && it.effectiveTab == Ps5Tab.MEDIA }
+            val hasGames = gamesApps.isNotEmpty()
+            val hasMedia = mediaApps.isNotEmpty()
             if (!hasGames && hasMedia) {
                 targetTab = Ps5Tab.MEDIA
             }
@@ -341,15 +434,27 @@ class LauncherViewModel(
         val clampedIdx = rememberedIdx.coerceIn(0, (carousel.size - 1).coerceAtLeast(0))
         tabSelectionMemory[targetTab] = clampedIdx
 
-        val recent = mergedApps
-            .filter { !it.isHidden && it.lastLaunchedMillis > 0L }
+        val recent = visibleApps
+            .filter { it.lastLaunchedMillis > 0L }
             .sortedByDescending { it.lastLaunchedMillis }
             .take(6)
+
+        val pageAppsCount = when (current.activeHomePage) {
+            0 -> homeGridApps.size
+            1 -> gamesApps.size
+            else -> mediaApps.size
+        }
+        val clampedOneUiIdx = current.oneUiSelectedIndex.coerceIn(0, (pageAppsCount - 1).coerceAtLeast(0))
 
         val nextState = current.copy(
             isLoading = !markLoaded,
             activeTab = targetTab,
+            oneUiSelectedIndex = clampedOneUiIdx,
             allApps = mergedApps,
+            dockApps = dockApps,
+            homeGridApps = homeGridApps,
+            gamesApps = gamesApps,
+            mediaApps = mediaApps,
             carouselItems = carousel,
             selectedCarouselIndex = clampedIdx,
             recentApps = recent,
@@ -577,6 +682,10 @@ class LauncherViewModel(
                 togglePin(packageName)
                 dismissOverlay()
             }
+            AppOptionAction.TOGGLE_DOCK -> {
+                toggleDock(packageName)
+                dismissOverlay()
+            }
             AppOptionAction.SWITCH_CATEGORY -> {
                 val target = if (app.effectiveTab == Ps5Tab.GAMES) Ps5Tab.MEDIA else Ps5Tab.GAMES
                 setCategoryOverride(packageName, target)
@@ -605,6 +714,22 @@ class LauncherViewModel(
         }
     }
 
+    fun selectHomePage(page: Int, playFeedback: Boolean = true) {
+        val clamped = page.coerceIn(0, 2)
+        val current = _uiState.value
+        if (current.activeHomePage == clamped && current.overlay is Ps5Overlay.None) return
+        val nextTab = if (clamped == 2) Ps5Tab.MEDIA else Ps5Tab.GAMES
+        val next = current.copy(
+            activeHomePage = clamped,
+            activeTab = nextTab,
+            oneUiSelectedIndex = 0,
+            overlay = Ps5Overlay.None
+        )
+        _uiState.value = next
+        if (playFeedback) feedback.onTabSwitch()
+        syncFocusedBackdrop(next.focusedApp?.customBackdropUri)
+    }
+
     fun togglePin(packageName: String) {
         stateStore.update { persisted ->
             val updatedPins = if (packageName in persisted.pinnedPackages) {
@@ -613,6 +738,23 @@ class LauncherViewModel(
                 persisted.pinnedPackages + packageName
             }
             persisted.copy(pinnedPackages = updatedPins)
+        }
+        feedback.onPinToggle()
+    }
+
+    fun toggleDock(packageName: String) {
+        val currentDock = _uiState.value.dockApps.map { it.packageName }
+        stateStore.update { persisted ->
+            val base = if (persisted.hasCustomizedDock) persisted.dockPackages else currentDock
+            val updatedDock = if (packageName in base) {
+                base - packageName
+            } else {
+                (base + packageName).takeLast(4)
+            }
+            persisted.copy(
+                dockPackages = updatedDock,
+                hasCustomizedDock = true
+            )
         }
         feedback.onPinToggle()
     }
@@ -700,6 +842,11 @@ class LauncherViewModel(
         feedback.onTabSwitch()
     }
 
+    fun setLayoutStyle(style: LayoutStyle) {
+        updateSettings { it.copy(layoutStyle = style) }
+        feedback.onTabSwitch()
+    }
+
     fun resetCustomizations() {
         stateStore.update { persisted ->
             LauncherPersistedState(
@@ -727,7 +874,13 @@ class LauncherViewModel(
         }
 
         return when (val overlay = state.overlay) {
-            is Ps5Overlay.None -> handleHomeInput(state, action)
+            is Ps5Overlay.None -> {
+                if (state.settings.layoutStyle == LayoutStyle.ONE_UI_PS5) {
+                    handleOneUiHomeInput(state, action, columns = 4)
+                } else {
+                    handleHomeInput(state, action)
+                }
+            }
             is Ps5Overlay.AppLibrary -> handleLibraryInput(state, overlay, action, libraryColumns.coerceAtLeast(1))
             is Ps5Overlay.Search -> handleSearchInput(state, overlay, action)
             is Ps5Overlay.AppOptions -> handleOptionsInput(state, overlay, action)
@@ -739,6 +892,95 @@ class LauncherViewModel(
                 } else {
                     false
                 }
+            }
+        }
+    }
+
+    private fun handleOneUiHomeInput(
+        state: LauncherUiState,
+        action: Ps5InputAction,
+        columns: Int
+    ): Boolean {
+        val apps = state.activeOneUiPageApps
+        return when (action) {
+            Ps5InputAction.PREV_TAB -> {
+                selectHomePage((state.activeHomePage - 1 + 3) % 3)
+                true
+            }
+            Ps5InputAction.NEXT_TAB -> {
+                selectHomePage((state.activeHomePage + 1) % 3)
+                true
+            }
+            Ps5InputAction.SEARCH -> {
+                openSearch()
+                true
+            }
+            Ps5InputAction.OPTIONS -> {
+                state.focusedApp?.let { openAppOptions(it.packageName) }
+                true
+            }
+            Ps5InputAction.BACK -> {
+                if (state.activeHomePage != 0) {
+                    selectHomePage(0)
+                }
+                true
+            }
+            Ps5InputAction.MOVE_LEFT -> {
+                if (apps.isNotEmpty()) {
+                    val nextIdx = (state.oneUiSelectedIndex - 1).coerceIn(0, apps.lastIndex)
+                    if (nextIdx != state.oneUiSelectedIndex) {
+                        val next = state.copy(oneUiSelectedIndex = nextIdx)
+                        _uiState.value = next
+                        feedback.onNavigate()
+                        syncFocusedBackdrop(next.focusedApp?.customBackdropUri)
+                    }
+                }
+                true
+            }
+            Ps5InputAction.MOVE_RIGHT -> {
+                if (apps.isNotEmpty()) {
+                    val nextIdx = (state.oneUiSelectedIndex + 1).coerceIn(0, apps.lastIndex)
+                    if (nextIdx != state.oneUiSelectedIndex) {
+                        val next = state.copy(oneUiSelectedIndex = nextIdx)
+                        _uiState.value = next
+                        feedback.onNavigate()
+                        syncFocusedBackdrop(next.focusedApp?.customBackdropUri)
+                    }
+                }
+                true
+            }
+            Ps5InputAction.MOVE_UP -> {
+                if (apps.isNotEmpty()) {
+                    val nextIdx = (state.oneUiSelectedIndex - columns).coerceIn(0, apps.lastIndex)
+                    if (nextIdx != state.oneUiSelectedIndex) {
+                        val next = state.copy(oneUiSelectedIndex = nextIdx)
+                        _uiState.value = next
+                        feedback.onNavigate()
+                        syncFocusedBackdrop(next.focusedApp?.customBackdropUri)
+                    }
+                }
+                true
+            }
+            Ps5InputAction.MOVE_DOWN -> {
+                if (apps.isNotEmpty()) {
+                    val nextIdx = (state.oneUiSelectedIndex + columns).coerceIn(0, apps.lastIndex)
+                    if (nextIdx != state.oneUiSelectedIndex) {
+                        val next = state.copy(oneUiSelectedIndex = nextIdx)
+                        _uiState.value = next
+                        feedback.onNavigate()
+                        syncFocusedBackdrop(next.focusedApp?.customBackdropUri)
+                    }
+                }
+                true
+            }
+            Ps5InputAction.CONFIRM -> {
+                apps.getOrNull(state.oneUiSelectedIndex)?.let { launchApp(it.packageName) }
+                    ?: openLibrary(LibraryFilter.ALL)
+                true
+            }
+            Ps5InputAction.CONTROL_CENTER -> {
+                toggleControlCenter()
+                true
             }
         }
     }

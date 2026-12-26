@@ -266,15 +266,16 @@ fun Ps5AppLibraryOverlay(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .aspectRatio(1f)
-                                .clip(RoundedCornerShape(20.dp))
+                                .clip(RoundedCornerShape(percent = 30))
                                 .border(
                                     width = if (isFocused) 2.8.dp else 1.dp,
                                     color = if (isFocused) Ps5FocusWhite else Color(0x30FFFFFF),
-                                    shape = RoundedCornerShape(20.dp)
+                                    shape = RoundedCornerShape(percent = 30)
                                 )
                         ) {
                             Ps5AppCoverVisual(
                                 app = app,
+                                iconFraction = 1f,
                                 modifier = Modifier.fillMaxSize()
                             )
                             if (app.isPinned) {

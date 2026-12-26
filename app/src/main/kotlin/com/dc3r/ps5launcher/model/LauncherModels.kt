@@ -29,6 +29,12 @@ enum class OrientationMode(val displayName: String) {
     PORTRAIT("Portrait Phone Lock")
 }
 
+@Serializable
+enum class LayoutStyle(val displayName: String) {
+    ONE_UI_PS5("One UI × PS5 (Widgets, Grid & Dock)"),
+    CLASSIC_PS5("Classic PS5 Console Ribbon")
+}
+
 enum class LibraryFilter(val label: String) {
     ALL("All"),
     GAMES("Games"),
@@ -57,12 +63,15 @@ data class LauncherSettings(
     val coloredButtonPrompts: Boolean = true,
     val ambientPreset: AmbientPreset = AmbientPreset.DYNAMIC_APP,
     val orientationMode: OrientationMode = OrientationMode.ADAPTIVE,
+    val layoutStyle: LayoutStyle = LayoutStyle.ONE_UI_PS5,
     val maxHomeRowApps: Int = 14
 )
 
 @Serializable
 data class LauncherPersistedState(
     val pinnedPackages: List<String> = emptyList(),
+    val dockPackages: List<String> = emptyList(),
+    val hasCustomizedDock: Boolean = false,
     val categoryOverrides: Map<String, Ps5Tab> = emptyMap(),
     val hiddenPackages: Set<String> = emptySet(),
     val customBackdropUris: Map<String, String> = emptyMap(),
@@ -93,6 +102,8 @@ data class LauncherApp(
     val categoryOverride: Ps5Tab?,
     val isPinned: Boolean,
     val pinOrder: Int,
+    val isDocked: Boolean = false,
+    val dockOrder: Int = Int.MAX_VALUE,
     val isHidden: Boolean,
     val customBackdropUri: String?,
     val versionName: String,

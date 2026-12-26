@@ -13,6 +13,7 @@ import com.dc3r.ps5launcher.input.Ps5ControllerInput
 import com.dc3r.ps5launcher.input.Ps5InputAction
 import com.dc3r.ps5launcher.model.DeviceTelemetry
 import com.dc3r.ps5launcher.model.HomeCarouselItem
+import com.dc3r.ps5launcher.model.LayoutStyle
 import com.dc3r.ps5launcher.model.LibraryFilter
 import com.dc3r.ps5launcher.model.Ps5Tab
 import com.dc3r.ps5launcher.model.RawInstalledApp
@@ -124,7 +125,73 @@ class Ps5LauncherCoreTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun `LauncherViewModel organizes tabs, pins, category overrides, and controller navigation`() = runTest {
+    fun `One UI x PS5 layout populates Samsung dock, home grid, pages, and dock customization`() = runTest {
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        val fakeApps = listOf(
+            sampleRawApp("com.samsung.android.messaging", "Messages", isGame = false),
+            sampleRawApp("com.microsoft.emmx", "Edge", isGame = false),
+            sampleRawApp("com.samsung.android.dialer", "Phone", isGame = false),
+            sampleRawApp("com.sec.android.app.camera", "Camera", isGame = false),
+            sampleRawApp("com.playstation.remoteplay", "PS Remote Play", isGame = true),
+            sampleRawApp("com.mojang.minecraftpe", "Minecraft", isGame = true),
+            sampleRawApp("com.spotify.music", "Spotify", isGame = false),
+            sampleRawApp("com.android.vending", "Play Store", isGame = false)
+        )
+
+        val fakeCatalog = object : AppCatalogDataSource {
+            override suspend fun loadInstalledApps(): List<RawInstalledApp> = fakeApps
+            override suspend fun loadCustomBackdrop(uriString: String): ImageBitmap? = null
+            override suspend fun readDeviceTelemetry(): DeviceTelemetry = DeviceTelemetry(
+                batteryPercent = 72,
+                isCharging = false,
+                isDefaultLauncher = true
+            )
+        }
+
+        val vm = LauncherViewModel(
+            catalogDataSource = fakeCatalog,
+            stateStore = InMemoryLauncherStateStore(),
+            mainDispatcher = dispatcher
+        )
+
+        val initial = vm.uiState.value
+        assertEquals(LayoutStyle.ONE_UI_PS5, initial.settings.layoutStyle)
+        assertEquals(0, initial.activeHomePage)
+
+        // Default One UI dock order: Messages, Edge, Phone, Camera
+        assertEquals(
+            listOf(
+                "com.samsung.android.messaging",
+                "com.microsoft.emmx",
+                "com.samsung.android.dialer",
+                "com.sec.android.app.camera"
+            ),
+            initial.dockApps.map { it.packageName }
+        )
+
+        // Non-docked apps populate the Home 4-column grid
+        assertEquals(4, initial.homeGridApps.size)
+        assertTrue(initial.homeGridApps.none { it.isDocked })
+
+        // R1 switches across One UI pages: Home (0) -> Games (1) -> Media (2)
+        vm.handleInputAction(Ps5InputAction.NEXT_TAB)
+        assertEquals(1, vm.uiState.value.activeHomePage)
+        assertEquals(2, vm.uiState.value.gamesApps.size)
+
+        vm.handleInputAction(Ps5InputAction.NEXT_TAB)
+        assertEquals(2, vm.uiState.value.activeHomePage)
+        assertEquals(6, vm.uiState.value.mediaApps.size)
+
+        // Pin Spotify to Bottom Dock -> keeps max 4 dock items and includes Spotify
+        vm.toggleDock("com.spotify.music")
+        val updatedDock = vm.uiState.value.dockApps.map { it.packageName }
+        assertEquals(4, updatedDock.size)
+        assertTrue("com.spotify.music" in updatedDock)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `Classic PS5 layout organizes tabs, pins, category overrides, and controller navigation`() = runTest {
         val dispatcher = UnconfinedTestDispatcher(testScheduler)
         val fakeApps = listOf(
             sampleRawApp("com.playstation.remoteplay", "PS Remote Play", isGame = true),
@@ -151,6 +218,7 @@ class Ps5LauncherCoreTest {
             clockMillis = { fakeClock },
             mainDispatcher = dispatcher
         )
+        vm.setLayoutStyle(LayoutStyle.CLASSIC_PS5)
 
         // Starts on GAMES tab with 2 games + 1 App Library tile
         val initial = vm.uiState.value

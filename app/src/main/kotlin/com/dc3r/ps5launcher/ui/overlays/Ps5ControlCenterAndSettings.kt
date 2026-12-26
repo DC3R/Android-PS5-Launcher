@@ -66,6 +66,7 @@ import com.dc3r.ps5launcher.model.AmbientPreset
 import com.dc3r.ps5launcher.model.DeviceTelemetry
 import com.dc3r.ps5launcher.model.LauncherApp
 import com.dc3r.ps5launcher.model.LauncherSettings
+import com.dc3r.ps5launcher.model.LayoutStyle
 import com.dc3r.ps5launcher.model.LibraryFilter
 import com.dc3r.ps5launcher.model.OrientationMode
 import com.dc3r.ps5launcher.ui.SystemShortcutTarget
@@ -518,6 +519,7 @@ fun Ps5SettingsOverlay(
     onColoredPromptsChanged: (Boolean) -> Unit,
     onPresetSelected: (AmbientPreset) -> Unit,
     onOrientationSelected: (OrientationMode) -> Unit,
+    onLayoutStyleSelected: (LayoutStyle) -> Unit,
     onOpenHiddenApps: () -> Unit,
     onReloadApps: () -> Unit,
     onResetCustomizations: () -> Unit,
@@ -615,6 +617,38 @@ fun Ps5SettingsOverlay(
                             style = MaterialTheme.typography.bodyMedium,
                             color = Ps5TextMuted
                         )
+                    }
+                }
+
+                // Home Layout Style Selection
+                SettingsSectionCard(title = "HOME LAYOUT STYLE") {
+                    LayoutStyle.entries.forEach { style ->
+                        val active = settings.layoutStyle == style
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (active) Ps5ElectricBlue.copy(alpha = 0.35f) else Color.Transparent)
+                                .clickable { onLayoutStyleSelected(style) }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = style.displayName,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = if (active) Ps5FocusWhite else Ps5TextSecondary,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (active) {
+                                Text(
+                                    text = "ACTIVE",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Ps5GlowCyan
+                                )
+                            }
+                        }
                     }
                 }
 
