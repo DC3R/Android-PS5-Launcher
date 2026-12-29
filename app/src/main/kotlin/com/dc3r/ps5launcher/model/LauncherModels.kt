@@ -3,23 +3,54 @@ package com.dc3r.ps5launcher.model
 import androidx.compose.ui.graphics.ImageBitmap
 import kotlinx.serialization.Serializable
 
+/**
+ * Top horizontal categories matching the exact PS5 Console Launcher flow:
+ * Games | Media | Apps | Settings
+ */
 @Serializable
 enum class Ps5Tab(val title: String) {
     GAMES("Games"),
-    MEDIA("Media")
+    MEDIA("Media"),
+    APPS("Apps")
 }
 
 @Serializable
 enum class AmbientPreset(
     val displayName: String,
     val primaryArgb: Int,
-    val secondaryArgb: Int
+    val secondaryArgb: Int,
+    val ribbonAccentArgb: Int
 ) {
-    DYNAMIC_APP("Dynamic App Aura", 0xFF0070D1.toInt(), 0xFF071330.toInt()),
-    ASTRO_BLUE("PlayStation Blue", 0xFF0072CE.toInt(), 0xFF050E26.toInt()),
-    COSMIC_MIDNIGHT("Cosmic Indigo", 0xFF4F46E5.toInt(), 0xFF090820.toInt()),
-    DUALSENSE_GOLD("Prospero Gold", 0xFFD99B26.toInt(), 0xFF141224.toInt()),
-    SPIDER_CRIMSON("Crimson Pulse", 0xFFDC2626.toInt(), 0xFF190712.toInt())
+    ASTRO_BLUE(
+        "PlayStation Blue",
+        0xFF006EFF.toInt(),
+        0xFF071130.toInt(),
+        0xFF7C4DFF.toInt()
+    ),
+    DYNAMIC_APP(
+        "Dynamic App Aura",
+        0xFF0070D1.toInt(),
+        0xFF071330.toInt(),
+        0xFF56B4FF.toInt()
+    ),
+    COSMIC_MIDNIGHT(
+        "Cosmic Violet",
+        0xFF6366F1.toInt(),
+        0xFF090722.toInt(),
+        0xFFA855F7.toInt()
+    ),
+    DUALSENSE_CYAN(
+        "Ice Cyan",
+        0xFF0EA5E9.toInt(),
+        0xFF041729.toInt(),
+        0xFF38BDF8.toInt()
+    ),
+    SPIDER_CRIMSON(
+        "Crimson Pulse",
+        0xFFDC2626.toInt(),
+        0xFF190712.toInt(),
+        0xFFF43F5E.toInt()
+    )
 }
 
 @Serializable
@@ -29,16 +60,11 @@ enum class OrientationMode(val displayName: String) {
     PORTRAIT("Portrait Phone Lock")
 }
 
-@Serializable
-enum class LayoutStyle(val displayName: String) {
-    ONE_UI_PS5("One UI × PS5 (Widgets, Grid & Dock)"),
-    CLASSIC_PS5("Classic PS5 Console Ribbon")
-}
-
 enum class LibraryFilter(val label: String) {
     ALL("All"),
     GAMES("Games"),
-    MEDIA("Media & Apps"),
+    MEDIA("Media"),
+    APPS("Apps"),
     PINNED("Pinned"),
     HIDDEN("Hidden")
 }
@@ -60,19 +86,17 @@ data class LauncherSettings(
     val soundEnabled: Boolean = true,
     val hapticsEnabled: Boolean = true,
     val particleEffectsEnabled: Boolean = true,
-    val coloredButtonPrompts: Boolean = true,
-    val ambientPreset: AmbientPreset = AmbientPreset.DYNAMIC_APP,
-    val orientationMode: OrientationMode = OrientationMode.ADAPTIVE,
-    val layoutStyle: LayoutStyle = LayoutStyle.ONE_UI_PS5,
+    val coloredButtonPrompts: Boolean = false,
+    val showStartScreenOnLaunch: Boolean = true,
     val autoCheckUpdates: Boolean = true,
-    val maxHomeRowApps: Int = 14
+    val ambientPreset: AmbientPreset = AmbientPreset.ASTRO_BLUE,
+    val orientationMode: OrientationMode = OrientationMode.ADAPTIVE,
+    val maxHomeRowApps: Int = 24
 )
 
 @Serializable
 data class LauncherPersistedState(
     val pinnedPackages: List<String> = emptyList(),
-    val dockPackages: List<String> = emptyList(),
-    val hasCustomizedDock: Boolean = false,
     val categoryOverrides: Map<String, Ps5Tab> = emptyMap(),
     val hiddenPackages: Set<String> = emptySet(),
     val customBackdropUris: Map<String, String> = emptyMap(),
@@ -97,6 +121,13 @@ data class RawInstalledApp(
     val iconBitmap: ImageBitmap? = null
 )
 
+private val knownMediaKeywords = listOf(
+    "youtube", "netflix", "spotify", "twitch", "disney", "hulu", "max", "primevideo",
+    "hbo", "plex", "crunchyroll", "soundcloud", "tidal", "pandora", "music", "video",
+    "photos", "gallery", "camera", "tiktok", "instagram", "podcast", "vlc", "kodi",
+    "appletv", "paramount", "peacock", "tv", "radio", "audible"
+)
+
 data class LauncherApp(
     val packageName: String,
     val activityName: String,
@@ -106,8 +137,6 @@ data class LauncherApp(
     val categoryOverride: Ps5Tab?,
     val isPinned: Boolean,
     val pinOrder: Int,
-    val isDocked: Boolean = false,
-    val dockOrder: Int = Int.MAX_VALUE,
     val isHidden: Boolean,
     val customBackdropUri: String?,
     val versionName: String,
@@ -119,16 +148,22 @@ data class LauncherApp(
     val iconBitmap: ImageBitmap? = null
 ) {
     val effectiveTab: Ps5Tab
-        get() = categoryOverride ?: if (isDetectedGame) Ps5Tab.GAMES else Ps5Tab.MEDIA
+        get() = categoryOverride ?: when {
+            isDetectedGame -> Ps5Tab.GAMES
+            knownMediaKeywords.any {
+                packageName.contains(it, ignoreCase = true) || label.contains(it, ignoreCase = true)
+            } -> Ps5Tab.MEDIA
+            else -> Ps5Tab.APPS
+        }
 
     val actionLabel: String
-        get() = if (effectiveTab == Ps5Tab.GAMES) "Play" else "Launch"
+        get() = if (effectiveTab == Ps5Tab.GAMES) "Play" else "Open"
 
     val badgeLabel: String
-        get() = when {
-            effectiveTab == Ps5Tab.GAMES -> "PS5 • ANDROID GAME"
-            isSystemApp -> "SYSTEM UTILITY"
-            else -> "MEDIA & APP"
+        get() = when (effectiveTab) {
+            Ps5Tab.GAMES -> "PS5 • GAME"
+            Ps5Tab.MEDIA -> "MEDIA"
+            Ps5Tab.APPS -> if (isSystemApp) "SYSTEM APP" else "APP"
         }
 }
 
@@ -189,7 +224,7 @@ enum class UpdateStatus {
 }
 
 data class UpdateUiState(
-    val currentVersionName: String = "1.2.0",
+    val currentVersionName: String = "2.0.0",
     val status: UpdateStatus = UpdateStatus.IDLE,
     val availableUpdate: AvailableUpdate? = null,
     val downloadProgress: Float = 0f,

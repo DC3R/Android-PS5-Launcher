@@ -17,7 +17,6 @@ import com.dc3r.ps5launcher.input.Ps5InputAction
 import com.dc3r.ps5launcher.model.AvailableUpdate
 import com.dc3r.ps5launcher.model.DeviceTelemetry
 import com.dc3r.ps5launcher.model.HomeCarouselItem
-import com.dc3r.ps5launcher.model.LayoutStyle
 import com.dc3r.ps5launcher.model.LibraryFilter
 import com.dc3r.ps5launcher.model.Ps5Tab
 import com.dc3r.ps5launcher.model.RawInstalledApp
@@ -130,79 +129,15 @@ class Ps5LauncherCoreTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun `One UI x PS5 layout populates Samsung dock, home grid, pages, and dock customization`() = runTest {
-        val dispatcher = UnconfinedTestDispatcher(testScheduler)
-        val fakeApps = listOf(
-            sampleRawApp("com.samsung.android.messaging", "Messages", isGame = false),
-            sampleRawApp("com.microsoft.emmx", "Edge", isGame = false),
-            sampleRawApp("com.samsung.android.dialer", "Phone", isGame = false),
-            sampleRawApp("com.sec.android.app.camera", "Camera", isGame = false),
-            sampleRawApp("com.playstation.remoteplay", "PS Remote Play", isGame = true),
-            sampleRawApp("com.mojang.minecraftpe", "Minecraft", isGame = true),
-            sampleRawApp("com.spotify.music", "Spotify", isGame = false),
-            sampleRawApp("com.android.vending", "Play Store", isGame = false)
-        )
-
-        val fakeCatalog = object : AppCatalogDataSource {
-            override suspend fun loadInstalledApps(): List<RawInstalledApp> = fakeApps
-            override suspend fun loadCustomBackdrop(uriString: String): ImageBitmap? = null
-            override suspend fun readDeviceTelemetry(): DeviceTelemetry = DeviceTelemetry(
-                batteryPercent = 72,
-                isCharging = false,
-                isDefaultLauncher = true
-            )
-        }
-
-        val vm = LauncherViewModel(
-            catalogDataSource = fakeCatalog,
-            stateStore = InMemoryLauncherStateStore(),
-            mainDispatcher = dispatcher
-        )
-
-        val initial = vm.uiState.value
-        assertEquals(LayoutStyle.ONE_UI_PS5, initial.settings.layoutStyle)
-        assertEquals(0, initial.activeHomePage)
-
-        // Default One UI dock order: Messages, Edge, Phone, Camera
-        assertEquals(
-            listOf(
-                "com.samsung.android.messaging",
-                "com.microsoft.emmx",
-                "com.samsung.android.dialer",
-                "com.sec.android.app.camera"
-            ),
-            initial.dockApps.map { it.packageName }
-        )
-
-        // Non-docked apps populate the Home 4-column grid
-        assertEquals(4, initial.homeGridApps.size)
-        assertTrue(initial.homeGridApps.none { it.isDocked })
-
-        // R1 switches across One UI pages: Home (0) -> Games (1) -> Media (2)
-        vm.handleInputAction(Ps5InputAction.NEXT_TAB)
-        assertEquals(1, vm.uiState.value.activeHomePage)
-        assertEquals(2, vm.uiState.value.gamesApps.size)
-
-        vm.handleInputAction(Ps5InputAction.NEXT_TAB)
-        assertEquals(2, vm.uiState.value.activeHomePage)
-        assertEquals(6, vm.uiState.value.mediaApps.size)
-
-        // Pin Spotify to Bottom Dock -> keeps max 4 dock items and includes Spotify
-        vm.toggleDock("com.spotify.music")
-        val updatedDock = vm.uiState.value.dockApps.map { it.packageName }
-        assertEquals(4, updatedDock.size)
-        assertTrue("com.spotify.music" in updatedDock)
-    }
-
-    @OptIn(ExperimentalCoroutinesApi::class)
-    @Test
-    fun `Classic PS5 layout organizes tabs, pins, category overrides, and controller navigation`() = runTest {
+    fun `Pure PS5 layout unlocks start screen and organizes Games, Media, and Apps tabs`() = runTest {
         val dispatcher = UnconfinedTestDispatcher(testScheduler)
         val fakeApps = listOf(
             sampleRawApp("com.playstation.remoteplay", "PS Remote Play", isGame = true),
             sampleRawApp("com.mojang.minecraftpe", "Minecraft", isGame = true),
             sampleRawApp("com.netflix.mediaclient", "Netflix", isGame = false),
-            sampleRawApp("com.spotify.music", "Spotify", isGame = false)
+            sampleRawApp("com.spotify.music", "Spotify", isGame = false),
+            sampleRawApp("com.google.android.apps.messaging", "Messages", isGame = false),
+            sampleRawApp("com.microsoft.emmx", "Edge", isGame = false)
         )
 
         val fakeCatalog = object : AppCatalogDataSource {
@@ -223,20 +158,28 @@ class Ps5LauncherCoreTest {
             clockMillis = { fakeClock },
             mainDispatcher = dispatcher
         )
-        vm.setLayoutStyle(LayoutStyle.CLASSIC_PS5)
 
-        // Starts on GAMES tab with 2 games + 1 App Library tile
-        val initial = vm.uiState.value
-        assertFalse(initial.isLoading)
-        assertEquals(Ps5Tab.GAMES, initial.activeTab)
-        assertEquals(3, initial.carouselItems.size)
-        assertEquals("Minecraft", initial.focusedApp?.label)
-        assertTrue(initial.carouselItems.last() is HomeCarouselItem.LibraryTile)
+        // Starts with PS5 cosmic Start Screen enabled
+        assertTrue(vm.uiState.value.showStartScreen)
+        vm.handleInputAction(Ps5InputAction.CONFIRM)
+        assertFalse(vm.uiState.value.showStartScreen)
 
-        // Pin PS Remote Play -> moves to index 0 ahead of Minecraft
+        // Auto-selects APPS tab with Edge & Messages + Library tile
+        assertEquals(Ps5Tab.APPS, vm.uiState.value.activeTab)
+        assertEquals(2, vm.uiState.value.appsCount)
+        assertEquals(2, vm.uiState.value.mediaCount)
+        assertEquals(2, vm.uiState.value.gamesCount)
+        assertEquals(3, vm.uiState.value.carouselItems.size)
+        assertTrue(vm.uiState.value.carouselItems.last() is HomeCarouselItem.LibraryTile)
+
+        // Press R1 -> wraps from APPS to GAMES
+        vm.handleInputAction(Ps5InputAction.NEXT_TAB)
+        assertEquals(Ps5Tab.GAMES, vm.uiState.value.activeTab)
+        assertEquals("Minecraft", vm.uiState.value.focusedApp?.label)
+
+        // Pin PS Remote Play -> jumps to index 0
         vm.togglePin("com.playstation.remoteplay")
-        val afterPin = vm.uiState.value
-        val firstTile = afterPin.carouselItems.first() as HomeCarouselItem.AppTile
+        val firstTile = vm.uiState.value.carouselItems.first() as HomeCarouselItem.AppTile
         assertEquals("com.playstation.remoteplay", firstTile.app.packageName)
         assertTrue(firstTile.app.isPinned)
 
@@ -245,12 +188,12 @@ class Ps5LauncherCoreTest {
         assertEquals(Ps5Tab.MEDIA, vm.uiState.value.activeTab)
         assertEquals("Netflix", vm.uiState.value.focusedApp?.label)
 
-        // Move Spotify from MEDIA to GAMES via category override
+        // Override Spotify into GAMES
         vm.setCategoryOverride("com.spotify.music", Ps5Tab.GAMES)
         assertEquals(3, vm.uiState.value.gamesCount)
         assertEquals(1, vm.uiState.value.mediaCount)
 
-        // Navigate D-pad right onto Library tile and press Cross (CONFIRM) -> opens App Library
+        // Move right onto Library tile and confirm -> opens App Library filtered to Media
         vm.handleInputAction(Ps5InputAction.MOVE_RIGHT)
         assertTrue(vm.uiState.value.focusedItem is HomeCarouselItem.LibraryTile)
         vm.handleInputAction(Ps5InputAction.CONFIRM)
@@ -258,11 +201,11 @@ class Ps5LauncherCoreTest {
         assertNotNull(libOverlay)
         assertEquals(LibraryFilter.MEDIA, libOverlay?.filter)
 
-        // Press PS Button -> toggles Control Center
+        // Press PS button -> Control Center
         vm.handleInputAction(Ps5InputAction.CONTROL_CENTER)
         assertTrue(vm.uiState.value.overlay is Ps5Overlay.ControlCenter)
 
-        // Launch an app and verify usage tracking & emitted LaunchPackage effect
+        // Launch Netflix -> tracks recent usage & emits LaunchPackage effect
         fakeClock += 60_000L
         var emittedEffect: LauncherEffect? = null
         val collectJob = launch(dispatcher) {
@@ -274,16 +217,15 @@ class Ps5LauncherCoreTest {
         assertEquals(LauncherEffect.LaunchPackage("com.netflix.mediaclient"), emittedEffect)
         assertEquals(1, vm.uiState.value.recentApps.size)
         assertEquals("com.netflix.mediaclient", vm.uiState.value.recentApps.first().packageName)
-        assertEquals(1, vm.uiState.value.recentApps.first().launchCount)
     }
 
     @Test
     fun `GitHubReleaseParser compares semantic versions accurately`() {
-        assertTrue(GitHubReleaseParser.isNewerVersion("v1.2.0", "1.1.0"))
+        assertTrue(GitHubReleaseParser.isNewerVersion("v2.0.0", "1.2.0"))
         assertTrue(GitHubReleaseParser.isNewerVersion("1.10.0", "1.2.9"))
         assertTrue(GitHubReleaseParser.isNewerVersion("2.0", "1.9.9"))
-        assertFalse(GitHubReleaseParser.isNewerVersion("v1.2.0", "1.2.0"))
-        assertFalse(GitHubReleaseParser.isNewerVersion("v1.1.0", "1.2.0"))
+        assertFalse(GitHubReleaseParser.isNewerVersion("v2.0.0", "2.0.0"))
+        assertFalse(GitHubReleaseParser.isNewerVersion("v1.9.0", "2.0.0"))
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -297,17 +239,17 @@ class Ps5LauncherCoreTest {
         }
 
         val fakeUpdate = AvailableUpdate(
-            tagName = "v1.3.0",
-            versionName = "1.3.0",
-            title = "PS5 Launcher v1.3.0",
-            releaseNotes = "Added new DualSense theme.",
-            htmlUrl = "https://github.com/DC3R/Android-PS5-Launcher/releases/tag/v1.3.0",
+            tagName = "v2.1.0",
+            versionName = "2.1.0",
+            title = "PS5 Launcher v2.1.0",
+            releaseNotes = "Polished wave animations.",
+            htmlUrl = "https://github.com/DC3R/Android-PS5-Launcher/releases/tag/v2.1.0",
             apkDownloadUrl = "https://example.com/PS5-Launcher.apk",
             isRepoApiDownload = false
         )
 
         val fakeUpdater = object : AppUpdaterDataSource {
-            override val currentVersionName: String = "1.2.0"
+            override val currentVersionName: String = "2.0.0"
             override suspend fun checkForUpdate(githubToken: String): UpdateCheckResult =
                 UpdateCheckResult.UpdateAvailable(fakeUpdate)
 
@@ -318,7 +260,7 @@ class Ps5LauncherCoreTest {
             ): Result<String> {
                 onProgress(500_000L, 1_000_000L)
                 onProgress(1_000_000L, 1_000_000L)
-                return Result.success("/cache/updates/PS5-Launcher-v1.3.0.apk")
+                return Result.success("/cache/updates/PS5-Launcher-v2.1.0.apk")
             }
         }
 
@@ -330,19 +272,16 @@ class Ps5LauncherCoreTest {
             mainDispatcher = dispatcher
         )
 
-        // Auto-check on start finds v1.3.0 and shows the Home update banner
         val afterCheck = vm.uiState.value.updateState
         assertEquals(UpdateStatus.AVAILABLE, afterCheck.status)
         assertTrue(afterCheck.showBanner)
         assertTrue(afterCheck.hasUpdateAvailable)
-        assertEquals("1.3.0", afterCheck.availableUpdate?.versionName)
+        assertEquals("2.1.0", afterCheck.availableUpdate?.versionName)
 
-        // Dismiss banner -> hides toast, keeps update badge available
         vm.dismissUpdateBanner()
         assertFalse(vm.uiState.value.updateState.showBanner)
         assertTrue(vm.uiState.value.updateState.hasUpdateAvailable)
 
-        // Download & verify InstallApk effect emitted
         var emittedEffect: LauncherEffect? = null
         val job = launch(dispatcher) {
             emittedEffect = vm.effects.first()
@@ -352,7 +291,7 @@ class Ps5LauncherCoreTest {
 
         assertEquals(UpdateStatus.READY_TO_INSTALL, vm.uiState.value.updateState.status)
         assertEquals(
-            LauncherEffect.InstallApk("/cache/updates/PS5-Launcher-v1.3.0.apk"),
+            LauncherEffect.InstallApk("/cache/updates/PS5-Launcher-v2.1.0.apk"),
             emittedEffect
         )
     }

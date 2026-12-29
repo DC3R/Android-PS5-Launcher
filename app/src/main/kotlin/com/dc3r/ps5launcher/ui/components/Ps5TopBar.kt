@@ -7,9 +7,11 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,12 +20,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.BatteryStd
-import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SportsEsports
+import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -52,6 +51,10 @@ import com.dc3r.ps5launcher.ui.theme.PsOnlineGreen
 import kotlinx.coroutines.delay
 import java.util.Date
 
+/**
+ * Clean minimal PS5 top bar matching frame 00:04 of the reference video:
+ * [PS Crest]   Games   Media   Apps   Settings             [Wi-Fi] [Battery] [10:00 AM]
+ */
 @Composable
 fun Ps5TopBar(
     activeTab: Ps5Tab,
@@ -62,7 +65,6 @@ fun Ps5TopBar(
     hasUpdateAvailable: Boolean = false,
     isCompactPortrait: Boolean,
     onSelectTab: (Ps5Tab) -> Unit,
-    onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenControlCenter: () -> Unit,
     modifier: Modifier = Modifier
@@ -81,122 +83,78 @@ fun Ps5TopBar(
         modifier = modifier
             .fillMaxWidth()
             .padding(
-                horizontal = if (isCompactPortrait) 18.dp else 32.dp,
-                vertical = if (isCompactPortrait) 8.dp else 10.dp
+                horizontal = if (isCompactPortrait) 16.dp else 28.dp,
+                vertical = if (isCompactPortrait) 10.dp else 12.dp
             ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        // Left: L1 / Games | Media / R1 PS5 Tab Switcher
+        // Left: Glowing PS Crest (Control Center) + Games | Media | Apps | Settings
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (isCompactPortrait) 12.dp else 18.dp)
+            horizontalArrangement = Arrangement.spacedBy(if (isCompactPortrait) 10.dp else 24.dp)
         ) {
-            if (!isCompactPortrait || controllerInfo.isConnected) {
-                PsShoulderBadge(
-                    label = "L1",
-                    onClick = { onSelectTab(Ps5Tab.GAMES) }
+            Box(
+                modifier = Modifier
+                    .size(if (isCompactPortrait) 34.dp else 38.dp)
+                    .clip(CircleShape)
+                    .background(Color(0x5512264D))
+                    .border(1.dp, Ps5GlowCyan.copy(alpha = 0.55f), CircleShape)
+                    .clickable(onClick = onOpenControlCenter),
+                contentAlignment = Alignment.Center
+            ) {
+                PsConsoleCrestIcon(
+                    modifier = Modifier.size(if (isCompactPortrait) 19.dp else 22.dp),
+                    tint = Ps5FocusWhite
                 )
             }
 
-            Ps5TabLabel(
-                title = Ps5Tab.GAMES.title,
-                isSelected = activeTab == Ps5Tab.GAMES,
-                isControllerFocused = focusZone == HomeFocusZone.TOP_BAR && topBarFocusIndex == 0,
-                isCompact = isCompactPortrait,
-                onClick = { onSelectTab(Ps5Tab.GAMES) }
-            )
-
-            Ps5TabLabel(
-                title = Ps5Tab.MEDIA.title,
-                isSelected = activeTab == Ps5Tab.MEDIA,
-                isControllerFocused = focusZone == HomeFocusZone.TOP_BAR && topBarFocusIndex == 1,
-                isCompact = isCompactPortrait,
-                onClick = { onSelectTab(Ps5Tab.MEDIA) }
-            )
-
-            if (!isCompactPortrait || controllerInfo.isConnected) {
-                PsShoulderBadge(
-                    label = "R1",
-                    onClick = { onSelectTab(Ps5Tab.MEDIA) }
+            Ps5Tab.entries.forEachIndexed { index, tab ->
+                Ps5NavTabItem(
+                    title = tab.title,
+                    isSelected = activeTab == tab,
+                    isControllerFocused = focusZone == HomeFocusZone.TOP_BAR && topBarFocusIndex == index,
+                    isCompact = isCompactPortrait,
+                    showUpdateDot = false,
+                    onClick = { onSelectTab(tab) }
                 )
             }
+
+            Ps5NavTabItem(
+                title = "Settings",
+                isSelected = false,
+                isControllerFocused = focusZone == HomeFocusZone.TOP_BAR && topBarFocusIndex == 3,
+                isCompact = isCompactPortrait,
+                showUpdateDot = hasUpdateAvailable,
+                onClick = onOpenSettings
+            )
         }
 
-        // Right: Search, Settings, Gamepad badge, Profile Online Avatar & Clock
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (isCompactPortrait) 8.dp else 14.dp)
-        ) {
-            if (controllerInfo.isConnected && !isCompactPortrait) {
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(Color(0x66162440))
-                        .border(1.dp, Ps5GlowCyan.copy(alpha = 0.45f), RoundedCornerShape(50))
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
+        // Right: Minimal console telemetry (Controller, Wi-Fi, Battery, Clock)
+        if (!isCompactPortrait) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (controllerInfo.isConnected) {
                     Icon(
                         imageVector = Icons.Outlined.SportsEsports,
                         contentDescription = controllerInfo.name,
                         tint = Ps5GlowCyan,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Text(
-                        text = if (controllerInfo.isPlayStationController) "DualSense" else "Controller",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Ps5TextPrimary
+                        modifier = Modifier.size(18.dp)
                     )
                 }
-            }
 
-            TopBarIconButton(
-                icon = Icons.Outlined.Search,
-                contentDescription = "Search apps",
-                isFocused = focusZone == HomeFocusZone.TOP_BAR && topBarFocusIndex == 2,
-                onClick = onOpenSearch
-            )
-
-            TopBarIconButton(
-                icon = Icons.Outlined.Settings,
-                contentDescription = "Launcher settings",
-                isFocused = focusZone == HomeFocusZone.TOP_BAR && topBarFocusIndex == 3,
-                showBadge = hasUpdateAvailable,
-                onClick = onOpenSettings
-            )
-
-            // PS5 Profile Avatar with Online Status Dot -> opens Control Center
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(Color(0x991C2A48))
-                    .border(1.dp, Color(0x40FFFFFF), CircleShape)
-                    .clickable(onClick = onOpenControlCenter),
-                contentAlignment = Alignment.Center
-            ) {
                 Icon(
-                    imageVector = Icons.Outlined.Person,
-                    contentDescription = "Profile & Control Center",
-                    tint = Ps5FocusWhite,
-                    modifier = Modifier.size(19.dp)
+                    imageVector = Icons.Outlined.Wifi,
+                    contentDescription = "Network",
+                    tint = Ps5TextSecondary,
+                    modifier = Modifier.size(17.dp)
                 )
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .size(9.dp)
-                        .clip(CircleShape)
-                        .background(PsOnlineGreen)
-                        .border(1.5.dp, Color(0xFF070C1A), CircleShape)
-                )
-            }
 
-            if (!isCompactPortrait) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Icon(
                         imageVector = if (telemetry.isCharging) {
@@ -206,106 +164,85 @@ fun Ps5TopBar(
                         },
                         contentDescription = "Battery",
                         tint = if (telemetry.isCharging) PsOnlineGreen else Ps5TextSecondary,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(17.dp)
                     )
                     Text(
                         text = "${telemetry.batteryPercent}%",
-                        style = MaterialTheme.typography.bodyMedium,
+                        fontSize = 13.sp,
                         color = Ps5TextSecondary
                     )
                 }
+
+                Text(
+                    text = formattedClock,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Light,
+                    letterSpacing = 0.4.sp,
+                    color = Ps5TextPrimary
+                )
             }
-
-            Spacer(modifier = Modifier.width(2.dp))
-
-            Text(
-                text = formattedClock,
-                fontSize = if (isCompactPortrait) 15.sp else 17.sp,
-                fontWeight = FontWeight.Light,
-                letterSpacing = 0.5.sp,
-                color = Ps5TextPrimary
-            )
         }
     }
 }
 
 @Composable
-private fun Ps5TabLabel(
+private fun Ps5NavTabItem(
     title: String,
     isSelected: Boolean,
     isControllerFocused: Boolean,
     isCompact: Boolean,
+    showUpdateDot: Boolean,
     onClick: () -> Unit
 ) {
     val textColor by animateColorAsState(
-        targetValue = if (isSelected) Ps5FocusWhite else Ps5TextMuted,
-        label = "tabTextColor"
+        targetValue = if (isSelected || isControllerFocused) Ps5FocusWhite else Ps5TextMuted,
+        label = "ps5TabTextColor"
     )
 
-    Box(
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            .clip(RoundedCornerShape(50))
+            .clip(RoundedCornerShape(8.dp))
             .then(
                 if (isControllerFocused) {
-                    Modifier.border(1.5.dp, Ps5FocusWhite, RoundedCornerShape(50))
+                    Modifier.border(1.2.dp, Ps5GlowCyan, RoundedCornerShape(8.dp))
                 } else {
                     Modifier
                 }
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = if (isCompact) 8.dp else 12.dp, vertical = 5.dp)
+            .padding(horizontal = if (isCompact) 4.dp else 6.dp, vertical = 4.dp)
     ) {
-        Text(
-            text = title,
-            fontSize = if (isCompact) 18.sp else 21.sp,
-            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-            color = textColor,
-            letterSpacing = 0.2.sp
-        )
-    }
-}
-
-@Composable
-private fun TopBarIconButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    contentDescription: String,
-    isFocused: Boolean,
-    showBadge: Boolean = false,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .size(34.dp)
-            .clip(CircleShape)
-            .background(if (isFocused) Color(0x44FFFFFF) else Color(0x33141E36))
-            .border(
-                width = if (isFocused) 1.5.dp else 1.dp,
-                color = when {
-                    isFocused -> Ps5FocusWhite
-                    showBadge -> Ps5GlowCyan
-                    else -> Color(0x28FFFFFF)
-                },
-                shape = CircleShape
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = title,
+                fontSize = if (isCompact) 15.sp else 17.sp,
+                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                color = textColor,
+                letterSpacing = 0.2.sp
             )
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = Ps5FocusWhite,
-            modifier = Modifier.size(18.dp)
-        )
-        if (showBadge) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(5.dp)
-                    .size(7.dp)
-                    .clip(CircleShape)
-                    .background(Ps5GlowCyan)
-            )
+            if (showUpdateDot) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(Ps5GlowCyan)
+                )
+            }
         }
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        Box(
+            modifier = Modifier
+                .width(if (isSelected) 32.dp else 0.dp)
+                .height(2.5.dp)
+                .clip(RoundedCornerShape(50))
+                .background(if (isSelected) Ps5FocusWhite else Color.Transparent)
+        )
     }
 }
 

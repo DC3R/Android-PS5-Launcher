@@ -10,15 +10,25 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -26,16 +36,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
-import com.dc3r.ps5launcher.model.LayoutStyle
-import com.dc3r.ps5launcher.model.LibraryFilter
 import com.dc3r.ps5launcher.ui.components.Ps5AmbientBackdrop
-import com.dc3r.ps5launcher.ui.components.Ps5HeroHubAndDock
-import com.dc3r.ps5launcher.ui.components.Ps5OneUiHomeContent
+import com.dc3r.ps5launcher.ui.components.Ps5StartScreen
 import com.dc3r.ps5launcher.ui.components.Ps5TileCarousel
 import com.dc3r.ps5launcher.ui.components.Ps5TopBar
+import com.dc3r.ps5launcher.ui.components.PsButtonPrompt
+import com.dc3r.ps5launcher.ui.components.PsFaceButton
 import com.dc3r.ps5launcher.ui.overlays.Ps5AppLibraryOverlay
 import com.dc3r.ps5launcher.ui.overlays.Ps5AppOptionsOverlay
 import com.dc3r.ps5launcher.ui.overlays.Ps5ControlCenterOverlay
@@ -44,6 +54,8 @@ import com.dc3r.ps5launcher.ui.overlays.Ps5SettingsOverlay
 import com.dc3r.ps5launcher.ui.overlays.Ps5UpdateBanner
 import com.dc3r.ps5launcher.ui.overlays.Ps5UpdateOverlay
 import com.dc3r.ps5launcher.ui.theme.Ps5GlowCyan
+import com.dc3r.ps5launcher.ui.theme.Ps5TextSecondary
+import com.dc3r.ps5launcher.model.LibraryFilter
 
 @Composable
 fun Ps5LauncherScreen(
@@ -56,18 +68,15 @@ fun Ps5LauncherScreen(
     val isLandscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE ||
         config.screenWidthDp >= 640
     val libraryColumns = if (isLandscape) 6 else 4
-    val isOneUiStyle = uiState.settings.layoutStyle == LayoutStyle.ONE_UI_PS5
 
-    // Intercept system Back button/gesture when an overlay is open, on a secondary One UI page, or non-default zone
     BackHandler(
-        enabled = uiState.overlay !is Ps5Overlay.None ||
-            (isOneUiStyle && uiState.activeHomePage != 0) ||
-            (!isOneUiStyle && uiState.focusZone != HomeFocusZone.CAROUSEL)
+        enabled = !uiState.showStartScreen &&
+            (uiState.overlay !is Ps5Overlay.None || uiState.focusZone != HomeFocusZone.CAROUSEL)
     ) {
-        when {
-            uiState.overlay !is Ps5Overlay.None -> viewModel.dismissOverlay()
-            isOneUiStyle && uiState.activeHomePage != 0 -> viewModel.selectHomePage(0)
-            else -> viewModel.selectCarouselIndex(uiState.selectedCarouselIndex)
+        if (uiState.overlay !is Ps5Overlay.None) {
+            viewModel.dismissOverlay()
+        } else {
+            viewModel.selectCarouselIndex(uiState.selectedCarouselIndex, playTick = false)
         }
     }
 
@@ -76,8 +85,8 @@ fun Ps5LauncherScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .pointerInput(uiState.overlay, isOneUiStyle) {
-                if (uiState.overlay is Ps5Overlay.None) {
+            .pointerInput(uiState.overlay, uiState.showStartScreen) {
+                if (!uiState.showStartScreen && uiState.overlay is Ps5Overlay.None) {
                     detectVerticalDragGestures(
                         onDragStart = { verticalDragAccumulator = 0f },
                         onVerticalDrag = { _, dragAmount ->
@@ -85,14 +94,8 @@ fun Ps5LauncherScreen(
                         },
                         onDragEnd = {
                             if (verticalDragAccumulator < -110f) {
-                                // One UI feel: Swipe Up -> App Library Drawer; Classic PS5: Swipe Up -> Control Center
-                                if (isOneUiStyle) {
-                                    viewModel.openLibrary(LibraryFilter.ALL)
-                                } else {
-                                    viewModel.toggleControlCenter()
-                                }
+                                viewModel.toggleControlCenter()
                             } else if (verticalDragAccumulator > 120f) {
-                                // Swipe Down -> Open Instant Search
                                 viewModel.openSearch()
                             }
                             verticalDragAccumulator = 0f
@@ -101,7 +104,7 @@ fun Ps5LauncherScreen(
                 }
             }
     ) {
-        // Layer 1: Full-screen PS5 Dynamic Aura, Custom Hero Artwork, Light Ribbons & Bokeh Particles
+        // Layer 1: Full-screen luminous PS5 blue/indigo/violet wave backdrop + twinkling stars
         Ps5AmbientBackdrop(
             focusedApp = uiState.focusedApp,
             customBackdrop = uiState.focusedCustomBackdrop,
@@ -109,7 +112,7 @@ fun Ps5LauncherScreen(
             particlesEnabled = uiState.settings.particleEffectsEnabled
         )
 
-        // Layer 2: Main Home Layout (One UI × PS5 Hybrid OR Classic PS5 Console)
+        // Layer 2: Pure PS5 Console Home Layout (Top Bar + Centered Zoom Carousel + Minimal Bottom Prompts)
         if (uiState.isLoading) {
             Box(
                 modifier = Modifier
@@ -119,29 +122,12 @@ fun Ps5LauncherScreen(
             ) {
                 CircularProgressIndicator(color = Ps5GlowCyan)
             }
-        } else if (isOneUiStyle) {
-            Ps5OneUiHomeContent(
-                uiState = uiState,
-                isLandscape = isLandscape,
-                onSelectPage = viewModel::selectHomePage,
-                onLaunchApp = viewModel::launchApp,
-                onOpenOptions = viewModel::openAppOptions,
-                onOpenLibrary = viewModel::openLibrary,
-                onOpenSearch = viewModel::openSearch,
-                onOpenSettings = viewModel::openSettings,
-                onOpenControlCenter = viewModel::toggleControlCenter,
-                onPromptDefaultLauncher = {
-                    viewModel.triggerSystemShortcut(SystemShortcutTarget.DEFAULT_HOME)
-                },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .systemBarsPadding()
-            )
         } else {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .systemBarsPadding()
+                    .systemBarsPadding(),
+                verticalArrangement = Arrangement.SpaceBetween
             ) {
                 Ps5TopBar(
                     activeTab = uiState.activeTab,
@@ -152,42 +138,81 @@ fun Ps5LauncherScreen(
                     hasUpdateAvailable = uiState.updateState.hasUpdateAvailable,
                     isCompactPortrait = !isLandscape,
                     onSelectTab = viewModel::selectTab,
-                    onOpenSearch = viewModel::openSearch,
                     onOpenSettings = viewModel::openSettings,
                     onOpenControlCenter = viewModel::toggleControlCenter
                 )
 
-                Spacer(modifier = Modifier.height(if (isLandscape) 6.dp else 14.dp))
-
+                // Centered Hero App Carousel (matching frames 00:04–00:07 of reference video)
                 Ps5TileCarousel(
                     items = uiState.carouselItems,
                     selectedIndex = uiState.selectedCarouselIndex,
                     focusZone = uiState.focusZone,
                     isLandscape = isLandscape,
-                    onSelectTile = viewModel::selectCarouselIndex,
-                    onLongPressApp = viewModel::openAppOptions
-                )
-
-                Ps5HeroHubAndDock(
-                    focusedItem = uiState.focusedItem,
-                    recentApps = uiState.recentApps,
-                    telemetry = uiState.telemetry,
-                    focusZone = uiState.focusZone,
-                    heroActionFocusIndex = uiState.heroActionFocusIndex,
-                    coloredPrompts = uiState.settings.coloredButtonPrompts,
-                    isLandscape = isLandscape,
-                    onPrimaryAction = viewModel::activateFocusedCarouselItem,
-                    onOpenOptions = viewModel::openAppOptions,
-                    onPickCustomArt = viewModel::requestPickCustomBackdropForFocused,
-                    onLaunchRecent = viewModel::launchApp,
-                    onOpenLibrary = { viewModel.openLibrary(LibraryFilter.ALL) },
-                    onOpenSearch = viewModel::openSearch,
-                    onOpenControlCenter = viewModel::toggleControlCenter,
-                    onPromptDefaultLauncher = {
-                        viewModel.triggerSystemShortcut(SystemShortcutTarget.DEFAULT_HOME)
+                    onSelectTile = { idx, launchIfFocused ->
+                        viewModel.selectCarouselIndex(idx, launchIfAlreadyFocused = launchIfFocused)
                     },
+                    onLongPressApp = viewModel::openAppOptions,
                     modifier = Modifier.weight(1f)
                 )
+
+                // Minimal Bottom Bar: Search / Back on left, Options / Open on right
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            horizontal = if (isLandscape) 28.dp else 18.dp,
+                            vertical = if (isLandscape) 10.dp else 14.dp
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable(onClick = viewModel::openSearch)
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Search,
+                                contentDescription = "Search",
+                                tint = Ps5TextSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Search",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Ps5TextSecondary
+                            )
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(if (isLandscape) 10.dp else 2.dp)
+                    ) {
+                        val focusedApp = uiState.focusedApp
+                        if (focusedApp != null) {
+                            PsButtonPrompt(
+                                button = PsFaceButton.SQUARE,
+                                label = "Options",
+                                colored = uiState.settings.coloredButtonPrompts,
+                                onClick = { viewModel.openAppOptions(focusedApp.packageName) }
+                            )
+                        }
+                        PsButtonPrompt(
+                            button = PsFaceButton.CROSS,
+                            label = focusedApp?.actionLabel ?: "Open",
+                            colored = uiState.settings.coloredButtonPrompts,
+                            onClick = viewModel::activateFocusedCarouselItem
+                        )
+                    }
+                }
             }
         }
 
@@ -249,7 +274,7 @@ fun Ps5LauncherScreen(
             }
         }
 
-        // Layer 5: PS5 Control Center Bottom Slide-Up Dock
+        // Layer 5: PS5 Control Center Bottom Dock
         val controlCenterOverlay = uiState.overlay as? Ps5Overlay.ControlCenter
         AnimatedVisibility(
             visible = controlCenterOverlay != null,
@@ -271,11 +296,7 @@ fun Ps5LauncherScreen(
                     selectedCardIndex = controlCenterOverlay.selectedCardIndex,
                     onJumpHome = {
                         viewModel.dismissOverlay()
-                        if (isOneUiStyle) {
-                            viewModel.selectHomePage(0, playFeedback = false)
-                        } else {
-                            viewModel.selectCarouselIndex(0)
-                        }
+                        viewModel.selectCarouselIndex(0, playTick = false)
                     },
                     onLaunchApp = viewModel::launchApp,
                     onOpenLibrary = viewModel::openLibrary,
@@ -293,10 +314,10 @@ fun Ps5LauncherScreen(
             }
         }
 
-        // Layer 6: PS5 Settings Modal
+        // Layer 6: Two-Column Split-Pane PS5 Settings (matching frames 00:08–00:09)
         AnimatedVisibility(
             visible = uiState.overlay is Ps5Overlay.Settings,
-            enter = fadeIn(tween(220)) + scaleIn(initialScale = 0.97f, animationSpec = tween(220)),
+            enter = fadeIn(tween(200)) + scaleIn(initialScale = 0.98f, animationSpec = tween(200)),
             exit = fadeOut(tween(160))
         ) {
             if (uiState.overlay is Ps5Overlay.Settings) {
@@ -311,6 +332,7 @@ fun Ps5LauncherScreen(
                     onSetDefaultHome = {
                         viewModel.triggerSystemShortcut(SystemShortcutTarget.DEFAULT_HOME)
                     },
+                    onSystemShortcut = viewModel::triggerSystemShortcut,
                     onCheckForUpdates = { viewModel.checkForUpdates(manual = true) },
                     onOpenUpdateDialog = viewModel::openUpdateDialog,
                     onAutoCheckUpdatesChanged = viewModel::setAutoCheckUpdates,
@@ -319,9 +341,9 @@ fun Ps5LauncherScreen(
                     onHapticsChanged = viewModel::setHapticsEnabled,
                     onParticlesChanged = viewModel::setParticleEffectsEnabled,
                     onColoredPromptsChanged = viewModel::setColoredButtonPrompts,
+                    onShowStartScreenChanged = viewModel::setShowStartScreenOnLaunch,
                     onPresetSelected = viewModel::setAmbientPreset,
                     onOrientationSelected = viewModel::setOrientationMode,
-                    onLayoutStyleSelected = viewModel::setLayoutStyle,
                     onOpenHiddenApps = { viewModel.openLibrary(LibraryFilter.HIDDEN) },
                     onReloadApps = viewModel::refreshInstalledApps,
                     onResetCustomizations = viewModel::resetCustomizations,
@@ -330,7 +352,7 @@ fun Ps5LauncherScreen(
             }
         }
 
-        // Layer 7: PS5 App Options Context Sheet (□ Options)
+        // Layer 7: PS5 App Options Context Sheet
         val optionsOverlay = uiState.overlay as? Ps5Overlay.AppOptions
         AnimatedVisibility(
             visible = optionsOverlay != null,
@@ -355,9 +377,10 @@ fun Ps5LauncherScreen(
             }
         }
 
-        // Layer 8: Floating Update Available Notification Banner on the Home Screen
+        // Layer 8: Floating Update Available Notification Banner
         AnimatedVisibility(
-            visible = uiState.overlay is Ps5Overlay.None &&
+            visible = !uiState.showStartScreen &&
+                uiState.overlay is Ps5Overlay.None &&
                 uiState.updateState.showBanner &&
                 uiState.updateState.hasUpdateAvailable,
             enter = fadeIn(tween(240)) + slideInVertically(
@@ -371,7 +394,7 @@ fun Ps5LauncherScreen(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .systemBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 56.dp)
+                .padding(horizontal = 18.dp, vertical = 58.dp)
         ) {
             Ps5UpdateBanner(
                 updateState = uiState.updateState,
@@ -398,6 +421,17 @@ fun Ps5LauncherScreen(
                     onDismiss = viewModel::dismissOverlay
                 )
             }
+        }
+
+        // Layer 10: Cosmic PS5 Start / Unlock Screen (frames 00:00–00:03 of reference video)
+        AnimatedVisibility(
+            visible = uiState.showStartScreen,
+            enter = fadeIn(tween(220)),
+            exit = fadeOut(tween(420))
+        ) {
+            Ps5StartScreen(
+                onStartUnlocked = viewModel::dismissStartScreen
+            )
         }
     }
 }

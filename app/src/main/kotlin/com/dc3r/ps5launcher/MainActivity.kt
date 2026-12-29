@@ -145,9 +145,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        // Pressing the physical/gesture Home button closes any open overlay and returns to Home page 0
+        // Pressing the physical/gesture Home button closes any open overlay and returns straight to PS5 Home
         viewModel.dismissOverlay()
-        viewModel.selectHomePage(0, playFeedback = false)
+        viewModel.dismissStartScreen()
         viewModel.refreshSystemStatus()
     }
 
