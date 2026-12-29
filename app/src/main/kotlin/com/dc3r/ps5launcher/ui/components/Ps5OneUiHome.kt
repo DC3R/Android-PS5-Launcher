@@ -159,6 +159,7 @@ fun Ps5OneUiHomeContent(
         OneUiPs5TopHeader(
             activePage = pagerState.currentPage,
             controllerInfo = uiState.controllerInfo,
+            hasUpdateAvailable = uiState.updateState.hasUpdateAvailable,
             isLandscape = isLandscape,
             onSelectPage = { page ->
                 coroutineScope.launch { pagerState.animateScrollToPage(page) }
@@ -249,6 +250,7 @@ fun Ps5OneUiHomeContent(
 private fun OneUiPs5TopHeader(
     activePage: Int,
     controllerInfo: ConnectedControllerInfo,
+    hasUpdateAvailable: Boolean,
     isLandscape: Boolean,
     onSelectPage: (Int) -> Unit,
     onOpenSearch: () -> Unit,
@@ -339,6 +341,7 @@ private fun OneUiPs5TopHeader(
             HeaderCircleButton(
                 icon = Icons.Outlined.Settings,
                 contentDescription = "Launcher settings",
+                showBadge = hasUpdateAvailable,
                 onClick = onOpenSettings
             )
 
@@ -375,6 +378,7 @@ private fun OneUiPs5TopHeader(
 private fun HeaderCircleButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     contentDescription: String,
+    showBadge: Boolean = false,
     onClick: () -> Unit
 ) {
     Box(
@@ -382,7 +386,11 @@ private fun HeaderCircleButton(
             .size(32.dp)
             .clip(CircleShape)
             .background(Color(0x40141E36))
-            .border(1.dp, Color(0x2AFFFFFF), CircleShape)
+            .border(
+                width = if (showBadge) 1.2.dp else 1.dp,
+                color = if (showBadge) Ps5GlowCyan else Color(0x2AFFFFFF),
+                shape = CircleShape
+            )
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -392,6 +400,16 @@ private fun HeaderCircleButton(
             tint = Ps5FocusWhite,
             modifier = Modifier.size(17.dp)
         )
+        if (showBadge) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(5.dp)
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(Ps5GlowCyan)
+            )
+        }
     }
 }
 

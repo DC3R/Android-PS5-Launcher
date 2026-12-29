@@ -7,8 +7,10 @@ import androidx.lifecycle.viewModelScope
 import com.dc3r.ps5launcher.audio.NoOpPs5Feedback
 import com.dc3r.ps5launcher.audio.Ps5Feedback
 import com.dc3r.ps5launcher.data.AppCatalogDataSource
+import com.dc3r.ps5launcher.data.AppUpdaterDataSource
 import com.dc3r.ps5launcher.data.LauncherStateStore
 import com.dc3r.ps5launcher.data.OneUiDockSelector
+import com.dc3r.ps5launcher.data.UpdateCheckResult
 import com.dc3r.ps5launcher.input.ConnectedControllerInfo
 import com.dc3r.ps5launcher.input.Ps5ControllerInput
 import com.dc3r.ps5launcher.input.Ps5InputAction
@@ -25,6 +27,8 @@ import com.dc3r.ps5launcher.model.LibrarySort
 import com.dc3r.ps5launcher.model.OrientationMode
 import com.dc3r.ps5launcher.model.Ps5Tab
 import com.dc3r.ps5launcher.model.RawInstalledApp
+import com.dc3r.ps5launcher.model.UpdateStatus
+import com.dc3r.ps5launcher.model.UpdateUiState
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.BufferOverflow
@@ -77,6 +81,8 @@ sealed interface Ps5Overlay {
     ) : Ps5Overlay
 
     data object Settings : Ps5Overlay
+
+    data object UpdateDialog : Ps5Overlay
 }
 
 enum class AppOptionAction {
@@ -104,6 +110,8 @@ sealed interface LauncherEffect {
     data class RequestUninstall(val packageName: String) : LauncherEffect
     data class PickCustomBackdrop(val packageName: String) : LauncherEffect
     data class OpenSystemShortcut(val target: SystemShortcutTarget) : LauncherEffect
+    data class InstallApk(val filePath: String) : LauncherEffect
+    data class OpenUrl(val url: String) : LauncherEffect
 }
 
 data class LauncherUiState(
@@ -126,6 +134,7 @@ data class LauncherUiState(
     val settings: LauncherSettings = LauncherSettings(),
     val telemetry: DeviceTelemetry = DeviceTelemetry(),
     val controllerInfo: ConnectedControllerInfo = ConnectedControllerInfo(),
+    val updateState: UpdateUiState = UpdateUiState(),
     val overlay: Ps5Overlay = Ps5Overlay.None
 ) {
     val focusedItem: HomeCarouselItem?
@@ -274,12 +283,20 @@ class LauncherViewModel(
     private val catalogDataSource: AppCatalogDataSource,
     private val stateStore: LauncherStateStore,
     private val feedback: Ps5Feedback = NoOpPs5Feedback,
+    private val updaterDataSource: AppUpdaterDataSource? = null,
     private val clockMillis: () -> Long = { System.currentTimeMillis() },
     private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
-        LauncherUiState(settings = stateStore.state.value.settings)
+        LauncherUiState(
+            settings = stateStore.state.value.settings,
+            updateState = UpdateUiState(
+                currentVersionName = updaterDataSource?.currentVersionName ?: "1.2.0",
+                lastCheckedMillis = stateStore.state.value.lastUpdateCheckMillis,
+                hasTokenConfigured = stateStore.state.value.githubToken.isNotBlank()
+            )
+        )
     )
     val uiState: StateFlow<LauncherUiState> = _uiState.asStateFlow()
 
@@ -305,6 +322,7 @@ class LauncherViewModel(
         }
         refreshInstalledApps()
         refreshSystemStatus()
+        maybeAutoCheckForUpdates()
     }
 
     fun refreshInstalledApps() {
@@ -847,10 +865,207 @@ class LauncherViewModel(
         feedback.onTabSwitch()
     }
 
+    fun setAutoCheckUpdates(enabled: Boolean) {
+        updateSettings { it.copy(autoCheckUpdates = enabled) }
+        feedback.onNavigate()
+        if (enabled) maybeAutoCheckForUpdates(force = true)
+    }
+
+    fun saveGitHubToken(token: String) {
+        val trimmed = token.trim()
+        stateStore.update { persisted ->
+            persisted.copy(githubToken = trimmed)
+        }
+        val current = _uiState.value.updateState
+        _uiState.value = _uiState.value.copy(
+            updateState = current.copy(
+                hasTokenConfigured = trimmed.isNotEmpty(),
+                requiresAuthToken = false,
+                errorMessage = null
+            )
+        )
+        feedback.onPinToggle()
+        checkForUpdates(manual = true)
+    }
+
+    fun maybeAutoCheckForUpdates(force: Boolean = false) {
+        val updater = updaterDataSource ?: return
+        val persisted = stateStore.state.value
+        if (!force && !persisted.settings.autoCheckUpdates) return
+        val sixHoursMillis = 6L * 60L * 60L * 1000L
+        val now = clockMillis()
+        if (!force && persisted.lastUpdateCheckMillis > 0L && (now - persisted.lastUpdateCheckMillis) < sixHoursMillis) {
+            return
+        }
+        checkForUpdates(manual = false)
+    }
+
+    fun checkForUpdates(manual: Boolean = true) {
+        val updater = updaterDataSource ?: return
+        val currentUpdate = _uiState.value.updateState
+        if (currentUpdate.status == UpdateStatus.CHECKING ||
+            currentUpdate.status == UpdateStatus.DOWNLOADING
+        ) {
+            return
+        }
+
+        _uiState.value = _uiState.value.copy(
+            updateState = currentUpdate.copy(
+                currentVersionName = updater.currentVersionName,
+                status = UpdateStatus.CHECKING,
+                errorMessage = null,
+                requiresAuthToken = false
+            )
+        )
+
+        viewModelScope.launch(mainDispatcher) {
+            val token = stateStore.state.value.githubToken
+            val result = updater.checkForUpdate(token)
+            val now = clockMillis()
+            stateStore.update { it.copy(lastUpdateCheckMillis = now) }
+
+            val dismissedTag = stateStore.state.value.dismissedUpdateTag
+            val prev = _uiState.value.updateState
+            val nextUpdateState = when (result) {
+                is UpdateCheckResult.UpdateAvailable -> {
+                    val shouldShowBanner = manual || result.update.tagName != dismissedTag
+                    prev.copy(
+                        status = UpdateStatus.AVAILABLE,
+                        availableUpdate = result.update,
+                        lastCheckedMillis = now,
+                        errorMessage = null,
+                        requiresAuthToken = false,
+                        hasTokenConfigured = token.isNotBlank(),
+                        showBanner = shouldShowBanner
+                    )
+                }
+                UpdateCheckResult.UpToDate -> prev.copy(
+                    status = UpdateStatus.UP_TO_DATE,
+                    availableUpdate = null,
+                    lastCheckedMillis = now,
+                    errorMessage = null,
+                    requiresAuthToken = false,
+                    hasTokenConfigured = token.isNotBlank(),
+                    showBanner = false
+                )
+                is UpdateCheckResult.AuthRequired -> prev.copy(
+                    status = UpdateStatus.ERROR,
+                    lastCheckedMillis = now,
+                    errorMessage = result.message,
+                    requiresAuthToken = true,
+                    hasTokenConfigured = token.isNotBlank(),
+                    showBanner = false
+                )
+                is UpdateCheckResult.Failure -> prev.copy(
+                    status = UpdateStatus.ERROR,
+                    lastCheckedMillis = now,
+                    errorMessage = if (manual) result.message else prev.errorMessage,
+                    requiresAuthToken = false,
+                    hasTokenConfigured = token.isNotBlank(),
+                    showBanner = false
+                )
+            }
+
+            _uiState.value = _uiState.value.copy(updateState = nextUpdateState)
+            if (result is UpdateCheckResult.UpdateAvailable && manual) {
+                feedback.onPinToggle()
+            } else if (manual && result is UpdateCheckResult.UpToDate) {
+                feedback.onNavigate()
+            }
+        }
+    }
+
+    fun openUpdateDialog() {
+        _uiState.value = _uiState.value.copy(overlay = Ps5Overlay.UpdateDialog)
+        feedback.onMenuOpen()
+    }
+
+    fun dismissUpdateBanner() {
+        val tag = _uiState.value.updateState.availableUpdate?.tagName ?: return
+        stateStore.update { it.copy(dismissedUpdateTag = tag) }
+        _uiState.value = _uiState.value.copy(
+            updateState = _uiState.value.updateState.copy(showBanner = false)
+        )
+        feedback.onMenuClose()
+    }
+
+    fun downloadAvailableUpdate() {
+        val updater = updaterDataSource ?: return
+        val update = _uiState.value.updateState.availableUpdate ?: return
+        if (_uiState.value.updateState.status == UpdateStatus.DOWNLOADING) return
+
+        _uiState.value = _uiState.value.copy(
+            updateState = _uiState.value.updateState.copy(
+                status = UpdateStatus.DOWNLOADING,
+                downloadProgress = 0f,
+                downloadedBytes = 0L,
+                totalBytes = 0L,
+                errorMessage = null
+            )
+        )
+        feedback.onLaunch()
+
+        viewModelScope.launch(mainDispatcher) {
+            val token = stateStore.state.value.githubToken
+            val result = updater.downloadUpdateApk(
+                update = update,
+                githubToken = token,
+                onProgress = { downloaded, total ->
+                    val frac = if (total > 0L) (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
+                    _uiState.value = _uiState.value.copy(
+                        updateState = _uiState.value.updateState.copy(
+                            status = UpdateStatus.DOWNLOADING,
+                            downloadProgress = frac,
+                            downloadedBytes = downloaded,
+                            totalBytes = total
+                        )
+                    )
+                }
+            )
+
+            result.fold(
+                onSuccess = { apkPath ->
+                    _uiState.value = _uiState.value.copy(
+                        updateState = _uiState.value.updateState.copy(
+                            status = UpdateStatus.READY_TO_INSTALL,
+                            downloadProgress = 1f,
+                            downloadedApkPath = apkPath,
+                            errorMessage = null
+                        )
+                    )
+                    feedback.onPinToggle()
+                    _effects.tryEmit(LauncherEffect.InstallApk(apkPath))
+                },
+                onFailure = { error ->
+                    _uiState.value = _uiState.value.copy(
+                        updateState = _uiState.value.updateState.copy(
+                            status = UpdateStatus.ERROR,
+                            errorMessage = error.localizedMessage ?: "Failed to download update APK."
+                        )
+                    )
+                }
+            )
+        }
+    }
+
+    fun installDownloadedUpdate() {
+        val apkPath = _uiState.value.updateState.downloadedApkPath ?: return
+        feedback.onLaunch()
+        _effects.tryEmit(LauncherEffect.InstallApk(apkPath))
+    }
+
+    fun openUpdateInBrowser() {
+        val url = _uiState.value.updateState.availableUpdate?.htmlUrl
+            ?: "https://github.com/DC3R/Android-PS5-Launcher/releases/latest"
+        _effects.tryEmit(LauncherEffect.OpenUrl(url))
+    }
+
     fun resetCustomizations() {
         stateStore.update { persisted ->
             LauncherPersistedState(
                 usageRecords = persisted.usageRecords,
+                githubToken = persisted.githubToken,
+                lastUpdateCheckMillis = persisted.lastUpdateCheckMillis,
                 settings = LauncherSettings()
             )
         }
@@ -885,7 +1100,7 @@ class LauncherViewModel(
             is Ps5Overlay.Search -> handleSearchInput(state, overlay, action)
             is Ps5Overlay.AppOptions -> handleOptionsInput(state, overlay, action)
             is Ps5Overlay.ControlCenter -> handleControlCenterInput(state, overlay, action)
-            is Ps5Overlay.Settings -> {
+            is Ps5Overlay.Settings, is Ps5Overlay.UpdateDialog -> {
                 if (action == Ps5InputAction.BACK) {
                     dismissOverlay()
                     true
@@ -1342,14 +1557,16 @@ class LauncherViewModel(
     class Factory(
         private val catalogDataSource: AppCatalogDataSource,
         private val stateStore: LauncherStateStore,
-        private val feedback: Ps5Feedback
+        private val feedback: Ps5Feedback,
+        private val updaterDataSource: AppUpdaterDataSource? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             return LauncherViewModel(
                 catalogDataSource = catalogDataSource,
                 stateStore = stateStore,
-                feedback = feedback
+                feedback = feedback,
+                updaterDataSource = updaterDataSource
             ) as T
         }
     }

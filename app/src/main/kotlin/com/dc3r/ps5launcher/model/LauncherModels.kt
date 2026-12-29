@@ -64,6 +64,7 @@ data class LauncherSettings(
     val ambientPreset: AmbientPreset = AmbientPreset.DYNAMIC_APP,
     val orientationMode: OrientationMode = OrientationMode.ADAPTIVE,
     val layoutStyle: LayoutStyle = LayoutStyle.ONE_UI_PS5,
+    val autoCheckUpdates: Boolean = true,
     val maxHomeRowApps: Int = 14
 )
 
@@ -76,6 +77,9 @@ data class LauncherPersistedState(
     val hiddenPackages: Set<String> = emptySet(),
     val customBackdropUris: Map<String, String> = emptyMap(),
     val usageRecords: Map<String, AppUsageRecord> = emptyMap(),
+    val githubToken: String = "",
+    val lastUpdateCheckMillis: Long = 0L,
+    val dismissedUpdateTag: String = "",
     val settings: LauncherSettings = LauncherSettings()
 )
 
@@ -161,4 +165,47 @@ data class DeviceTelemetry(
 
     val ramFraction: Float
         get() = if (ramTotalGb > 0f) (ramUsedGb / ramTotalGb).coerceIn(0f, 1f) else 0f
+}
+
+data class AvailableUpdate(
+    val tagName: String,
+    val versionName: String,
+    val title: String,
+    val releaseNotes: String,
+    val htmlUrl: String,
+    val apkDownloadUrl: String,
+    val isRepoApiDownload: Boolean = false,
+    val publishedAt: String = ""
+)
+
+enum class UpdateStatus {
+    IDLE,
+    CHECKING,
+    UP_TO_DATE,
+    AVAILABLE,
+    DOWNLOADING,
+    READY_TO_INSTALL,
+    ERROR
+}
+
+data class UpdateUiState(
+    val currentVersionName: String = "1.2.0",
+    val status: UpdateStatus = UpdateStatus.IDLE,
+    val availableUpdate: AvailableUpdate? = null,
+    val downloadProgress: Float = 0f,
+    val downloadedBytes: Long = 0L,
+    val totalBytes: Long = 0L,
+    val downloadedApkPath: String? = null,
+    val lastCheckedMillis: Long = 0L,
+    val errorMessage: String? = null,
+    val requiresAuthToken: Boolean = false,
+    val hasTokenConfigured: Boolean = false,
+    val showBanner: Boolean = false
+) {
+    val hasUpdateAvailable: Boolean
+        get() = availableUpdate != null && (
+            status == UpdateStatus.AVAILABLE ||
+                status == UpdateStatus.DOWNLOADING ||
+                status == UpdateStatus.READY_TO_INSTALL
+            )
 }

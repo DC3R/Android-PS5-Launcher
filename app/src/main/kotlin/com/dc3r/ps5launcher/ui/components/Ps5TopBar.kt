@@ -59,6 +59,7 @@ fun Ps5TopBar(
     topBarFocusIndex: Int,
     telemetry: DeviceTelemetry,
     controllerInfo: ConnectedControllerInfo,
+    hasUpdateAvailable: Boolean = false,
     isCompactPortrait: Boolean,
     onSelectTab: (Ps5Tab) -> Unit,
     onOpenSearch: () -> Unit,
@@ -162,6 +163,7 @@ fun Ps5TopBar(
                 icon = Icons.Outlined.Settings,
                 contentDescription = "Launcher settings",
                 isFocused = focusZone == HomeFocusZone.TOP_BAR && topBarFocusIndex == 3,
+                showBadge = hasUpdateAvailable,
                 onClick = onOpenSettings
             )
 
@@ -268,6 +270,7 @@ private fun TopBarIconButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     contentDescription: String,
     isFocused: Boolean,
+    showBadge: Boolean = false,
     onClick: () -> Unit
 ) {
     Box(
@@ -277,7 +280,11 @@ private fun TopBarIconButton(
             .background(if (isFocused) Color(0x44FFFFFF) else Color(0x33141E36))
             .border(
                 width = if (isFocused) 1.5.dp else 1.dp,
-                color = if (isFocused) Ps5FocusWhite else Color(0x28FFFFFF),
+                color = when {
+                    isFocused -> Ps5FocusWhite
+                    showBadge -> Ps5GlowCyan
+                    else -> Color(0x28FFFFFF)
+                },
                 shape = CircleShape
             )
             .clickable(onClick = onClick),
@@ -289,6 +296,16 @@ private fun TopBarIconButton(
             tint = Ps5FocusWhite,
             modifier = Modifier.size(18.dp)
         )
+        if (showBadge) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(5.dp)
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(Ps5GlowCyan)
+            )
+        }
     }
 }
 

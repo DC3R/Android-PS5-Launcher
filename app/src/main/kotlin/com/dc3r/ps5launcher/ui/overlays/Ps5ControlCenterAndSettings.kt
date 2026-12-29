@@ -42,6 +42,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -55,9 +56,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -69,6 +72,8 @@ import com.dc3r.ps5launcher.model.LauncherSettings
 import com.dc3r.ps5launcher.model.LayoutStyle
 import com.dc3r.ps5launcher.model.LibraryFilter
 import com.dc3r.ps5launcher.model.OrientationMode
+import com.dc3r.ps5launcher.model.UpdateStatus
+import com.dc3r.ps5launcher.model.UpdateUiState
 import com.dc3r.ps5launcher.ui.SystemShortcutTarget
 import com.dc3r.ps5launcher.ui.components.Ps5AppCoverVisual
 import com.dc3r.ps5launcher.ui.components.PsButtonPrompt
@@ -511,8 +516,13 @@ private fun DockStripButton(
 fun Ps5SettingsOverlay(
     settings: LauncherSettings,
     telemetry: DeviceTelemetry,
+    updateState: UpdateUiState,
     hiddenCount: Int,
     onSetDefaultHome: () -> Unit,
+    onCheckForUpdates: () -> Unit,
+    onOpenUpdateDialog: () -> Unit,
+    onAutoCheckUpdatesChanged: (Boolean) -> Unit,
+    onSaveGitHubToken: (String) -> Unit,
     onSoundChanged: (Boolean) -> Unit,
     onHapticsChanged: (Boolean) -> Unit,
     onParticlesChanged: (Boolean) -> Unit,
@@ -526,6 +536,8 @@ fun Ps5SettingsOverlay(
     onDismiss: () -> Unit
 ) {
     var confirmReset by remember { mutableStateOf(false) }
+    var showTokenEditor by remember { mutableStateOf(false) }
+    var tokenDraft by remember { mutableStateOf("") }
 
     Box(
         modifier = Modifier
@@ -617,6 +629,186 @@ fun Ps5SettingsOverlay(
                             style = MaterialTheme.typography.bodyMedium,
                             color = Ps5TextMuted
                         )
+                    }
+                }
+
+                // GitHub App Updates Card
+                SettingsSectionCard(title = "APP UPDATES (GITHUB)") {
+                    val statusText = when (updateState.status) {
+                        UpdateStatus.CHECKING -> "Checking GitHub for new releases…"
+                        UpdateStatus.UP_TO_DATE -> "You're up to date (v${updateState.currentVersionName})"
+                        UpdateStatus.AVAILABLE -> "Update v${updateState.availableUpdate?.versionName} available!"
+                        UpdateStatus.DOWNLOADING -> "Downloading update… ${(updateState.downloadProgress * 100).toInt()}%"
+                        UpdateStatus.READY_TO_INSTALL -> "Update downloaded and ready to install"
+                        UpdateStatus.ERROR -> updateState.errorMessage ?: "Could not check for updates"
+                        UpdateStatus.IDLE -> "Installed version v${updateState.currentVersionName}"
+                    }
+                    val statusColor = when (updateState.status) {
+                        UpdateStatus.AVAILABLE,
+                        UpdateStatus.DOWNLOADING,
+                        UpdateStatus.READY_TO_INSTALL -> Ps5GlowCyan
+                        UpdateStatus.UP_TO_DATE -> PsOnlineGreen
+                        UpdateStatus.ERROR -> PsCircleRed
+                        else -> Ps5TextPrimary
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                if (updateState.hasUpdateAvailable) {
+                                    onOpenUpdateDialog()
+                                } else {
+                                    onCheckForUpdates()
+                                }
+                            }
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                            Text(
+                                text = statusText,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = statusColor
+                            )
+                            Text(
+                                text = "Repo: DC3R/Android-PS5-Launcher • v${updateState.currentVersionName}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Ps5TextMuted
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(
+                                    if (updateState.hasUpdateAvailable) Ps5FocusWhite else Ps5ElectricBlue.copy(alpha = 0.45f)
+                                )
+                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                        ) {
+                            Text(
+                                text = when {
+                                    updateState.status == UpdateStatus.CHECKING -> "Checking"
+                                    updateState.status == UpdateStatus.READY_TO_INSTALL -> "Install"
+                                    updateState.hasUpdateAvailable -> "Update"
+                                    else -> "Check"
+                                },
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = if (updateState.hasUpdateAvailable) Color(0xFF050914) else Ps5FocusWhite
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = Color(0x1FFFFFFF))
+
+                    SettingsSwitchRow(
+                        title = "Auto-Check on Launcher Start",
+                        subtitle = "Notify you on the Home screen when a new GitHub release is posted",
+                        checked = settings.autoCheckUpdates,
+                        onCheckedChange = onAutoCheckUpdatesChanged
+                    )
+
+                    HorizontalDivider(color = Color(0x1FFFFFFF))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { showTokenEditor = !showTokenEditor }
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Private Repo GitHub Token",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = Ps5TextPrimary
+                            )
+                            Text(
+                                text = if (updateState.hasTokenConfigured) {
+                                    "Token saved on device (tap to update or clear)"
+                                } else {
+                                    "Optional — needed only while repo is private"
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Ps5TextMuted
+                            )
+                        }
+                        Text(
+                            text = if (showTokenEditor) "Hide" else "Configure",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Ps5GlowCyan
+                        )
+                    }
+
+                    if (showTokenEditor) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0xFF090F1E))
+                                    .border(1.dp, Ps5GlassStroke, RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                            ) {
+                                if (tokenDraft.isEmpty()) {
+                                    Text(
+                                        text = "Paste read-only GitHub token (github_pat_...)",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = Ps5TextMuted
+                                    )
+                                }
+                                BasicTextField(
+                                    value = tokenDraft,
+                                    onValueChange = { tokenDraft = it },
+                                    singleLine = true,
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = Ps5TextPrimary),
+                                    cursorBrush = SolidColor(Ps5GlowCyan),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(Ps5ElectricBlue)
+                                        .clickable {
+                                            onSaveGitHubToken(tokenDraft)
+                                            tokenDraft = ""
+                                            showTokenEditor = false
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                                ) {
+                                    Text(
+                                        text = "Save & Check",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = Ps5FocusWhite
+                                    )
+                                }
+                                if (updateState.hasTokenConfigured) {
+                                    Text(
+                                        text = "Clear Token",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = PsCircleRed,
+                                        modifier = Modifier
+                                            .clickable {
+                                                onSaveGitHubToken("")
+                                                tokenDraft = ""
+                                                showTokenEditor = false
+                                            }
+                                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 

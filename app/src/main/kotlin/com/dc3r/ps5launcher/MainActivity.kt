@@ -30,7 +30,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.core.content.FileProvider
 import com.dc3r.ps5launcher.audio.AndroidPs5FeedbackController
+import com.dc3r.ps5launcher.data.AndroidGitHubUpdater
 import com.dc3r.ps5launcher.data.AndroidInstalledAppsRepository
 import com.dc3r.ps5launcher.data.SharedPrefsLauncherStateStore
 import com.dc3r.ps5launcher.input.Ps5ControllerInput
@@ -42,11 +44,13 @@ import com.dc3r.ps5launcher.ui.SystemShortcutTarget
 import com.dc3r.ps5launcher.ui.theme.PS5LauncherTheme
 import com.dc3r.ps5launcher.ui.theme.Ps5VoidBlack
 import kotlinx.coroutines.launch
+import java.io.File
 
 class MainActivity : ComponentActivity() {
 
     private val stateStore by lazy { SharedPrefsLauncherStateStore(applicationContext) }
     private val appsRepository by lazy { AndroidInstalledAppsRepository(applicationContext) }
+    private val githubUpdater by lazy { AndroidGitHubUpdater(applicationContext) }
     private val feedbackController by lazy {
         AndroidPs5FeedbackController(applicationContext) {
             stateStore.state.value.settings
@@ -57,7 +61,8 @@ class MainActivity : ComponentActivity() {
         LauncherViewModel.Factory(
             catalogDataSource = appsRepository,
             stateStore = stateStore,
-            feedback = feedbackController
+            feedback = feedbackController,
+            updaterDataSource = githubUpdater
         )
     }
 
@@ -194,9 +199,68 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         is LauncherEffect.OpenSystemShortcut -> openSystemShortcut(effect.target)
+                        is LauncherEffect.InstallApk -> installDownloadedApk(effect.filePath)
+                        is LauncherEffect.OpenUrl -> openExternalUrl(effect.url)
                     }
                 }
             }
+        }
+    }
+
+    private fun installDownloadedApk(filePath: String) {
+        val apkFile = File(filePath)
+        if (!apkFile.exists()) {
+            Toast.makeText(this, "Update APK file not found", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !packageManager.canRequestPackageInstalls()
+        ) {
+            Toast.makeText(
+                this,
+                "Allow PS5 Launcher to install updates, then tap Install Update again",
+                Toast.LENGTH_LONG
+            ).show()
+            runCatching {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.fromParts("package", packageName, null)
+                    )
+                )
+            }
+            return
+        }
+
+        runCatching {
+            val contentUri = FileProvider.getUriForFile(
+                this,
+                "${packageName}.fileprovider",
+                apkFile
+            )
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(contentUri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(installIntent)
+        }.onFailure { error ->
+            Toast.makeText(
+                this,
+                "Could not launch installer: ${error.localizedMessage}",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    private fun openExternalUrl(url: String) {
+        runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+        }.onFailure {
+            Toast.makeText(this, "No browser found to open link", Toast.LENGTH_SHORT).show()
         }
     }
 

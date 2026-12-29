@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
@@ -40,6 +41,8 @@ import com.dc3r.ps5launcher.ui.overlays.Ps5AppOptionsOverlay
 import com.dc3r.ps5launcher.ui.overlays.Ps5ControlCenterOverlay
 import com.dc3r.ps5launcher.ui.overlays.Ps5SearchOverlay
 import com.dc3r.ps5launcher.ui.overlays.Ps5SettingsOverlay
+import com.dc3r.ps5launcher.ui.overlays.Ps5UpdateBanner
+import com.dc3r.ps5launcher.ui.overlays.Ps5UpdateOverlay
 import com.dc3r.ps5launcher.ui.theme.Ps5GlowCyan
 
 @Composable
@@ -146,6 +149,7 @@ fun Ps5LauncherScreen(
                     topBarFocusIndex = uiState.topBarFocusIndex,
                     telemetry = uiState.telemetry,
                     controllerInfo = uiState.controllerInfo,
+                    hasUpdateAvailable = uiState.updateState.hasUpdateAvailable,
                     isCompactPortrait = !isLandscape,
                     onSelectTab = viewModel::selectTab,
                     onOpenSearch = viewModel::openSearch,
@@ -302,10 +306,15 @@ fun Ps5LauncherScreen(
                 Ps5SettingsOverlay(
                     settings = uiState.settings,
                     telemetry = uiState.telemetry,
+                    updateState = uiState.updateState,
                     hiddenCount = hiddenCount,
                     onSetDefaultHome = {
                         viewModel.triggerSystemShortcut(SystemShortcutTarget.DEFAULT_HOME)
                     },
+                    onCheckForUpdates = { viewModel.checkForUpdates(manual = true) },
+                    onOpenUpdateDialog = viewModel::openUpdateDialog,
+                    onAutoCheckUpdatesChanged = viewModel::setAutoCheckUpdates,
+                    onSaveGitHubToken = viewModel::saveGitHubToken,
                     onSoundChanged = viewModel::setSoundEnabled,
                     onHapticsChanged = viewModel::setHapticsEnabled,
                     onParticlesChanged = viewModel::setParticleEffectsEnabled,
@@ -343,6 +352,51 @@ fun Ps5LauncherScreen(
                         onDismiss = viewModel::dismissOverlay
                     )
                 }
+            }
+        }
+
+        // Layer 8: Floating Update Available Notification Banner on the Home Screen
+        AnimatedVisibility(
+            visible = uiState.overlay is Ps5Overlay.None &&
+                uiState.updateState.showBanner &&
+                uiState.updateState.hasUpdateAvailable,
+            enter = fadeIn(tween(240)) + slideInVertically(
+                initialOffsetY = { -it },
+                animationSpec = tween(280)
+            ),
+            exit = fadeOut(tween(180)) + slideOutVertically(
+                targetOffsetY = { -it },
+                animationSpec = tween(220)
+            ),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .systemBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 56.dp)
+        ) {
+            Ps5UpdateBanner(
+                updateState = uiState.updateState,
+                onOpenUpdate = viewModel::openUpdateDialog,
+                onDismiss = viewModel::dismissUpdateBanner
+            )
+        }
+
+        // Layer 9: PS5 Launcher Software Update Modal
+        AnimatedVisibility(
+            visible = uiState.overlay is Ps5Overlay.UpdateDialog,
+            enter = fadeIn(tween(200)) + scaleIn(initialScale = 0.95f, animationSpec = tween(200)),
+            exit = fadeOut(tween(150))
+        ) {
+            if (uiState.overlay is Ps5Overlay.UpdateDialog) {
+                Ps5UpdateOverlay(
+                    updateState = uiState.updateState,
+                    coloredPrompts = uiState.settings.coloredButtonPrompts,
+                    onCheckAgain = { viewModel.checkForUpdates(manual = true) },
+                    onDownload = viewModel::downloadAvailableUpdate,
+                    onInstall = viewModel::installDownloadedUpdate,
+                    onOpenInBrowser = viewModel::openUpdateInBrowser,
+                    onOpenSettings = viewModel::openSettings,
+                    onDismiss = viewModel::dismissOverlay
+                )
             }
         }
     }

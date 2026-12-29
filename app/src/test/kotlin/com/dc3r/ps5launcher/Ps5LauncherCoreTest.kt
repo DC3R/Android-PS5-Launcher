@@ -7,16 +7,21 @@ import com.dc3r.ps5launcher.audio.Ps5Sfx
 import com.dc3r.ps5launcher.audio.Ps5SoundSynthesizer
 import com.dc3r.ps5launcher.data.AppCatalogDataSource
 import com.dc3r.ps5launcher.data.AppColorExtractor
+import com.dc3r.ps5launcher.data.AppUpdaterDataSource
 import com.dc3r.ps5launcher.data.GameClassifier
+import com.dc3r.ps5launcher.data.GitHubReleaseParser
 import com.dc3r.ps5launcher.data.InMemoryLauncherStateStore
+import com.dc3r.ps5launcher.data.UpdateCheckResult
 import com.dc3r.ps5launcher.input.Ps5ControllerInput
 import com.dc3r.ps5launcher.input.Ps5InputAction
+import com.dc3r.ps5launcher.model.AvailableUpdate
 import com.dc3r.ps5launcher.model.DeviceTelemetry
 import com.dc3r.ps5launcher.model.HomeCarouselItem
 import com.dc3r.ps5launcher.model.LayoutStyle
 import com.dc3r.ps5launcher.model.LibraryFilter
 import com.dc3r.ps5launcher.model.Ps5Tab
 import com.dc3r.ps5launcher.model.RawInstalledApp
+import com.dc3r.ps5launcher.model.UpdateStatus
 import com.dc3r.ps5launcher.ui.LauncherEffect
 import com.dc3r.ps5launcher.ui.LauncherViewModel
 import com.dc3r.ps5launcher.ui.Ps5Overlay
@@ -270,6 +275,86 @@ class Ps5LauncherCoreTest {
         assertEquals(1, vm.uiState.value.recentApps.size)
         assertEquals("com.netflix.mediaclient", vm.uiState.value.recentApps.first().packageName)
         assertEquals(1, vm.uiState.value.recentApps.first().launchCount)
+    }
+
+    @Test
+    fun `GitHubReleaseParser compares semantic versions accurately`() {
+        assertTrue(GitHubReleaseParser.isNewerVersion("v1.2.0", "1.1.0"))
+        assertTrue(GitHubReleaseParser.isNewerVersion("1.10.0", "1.2.9"))
+        assertTrue(GitHubReleaseParser.isNewerVersion("2.0", "1.9.9"))
+        assertFalse(GitHubReleaseParser.isNewerVersion("v1.2.0", "1.2.0"))
+        assertFalse(GitHubReleaseParser.isNewerVersion("v1.1.0", "1.2.0"))
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `LauncherViewModel detects GitHub update, shows banner, and triggers APK install`() = runTest {
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        val fakeCatalog = object : AppCatalogDataSource {
+            override suspend fun loadInstalledApps(): List<RawInstalledApp> = emptyList()
+            override suspend fun loadCustomBackdrop(uriString: String): ImageBitmap? = null
+            override suspend fun readDeviceTelemetry(): DeviceTelemetry = DeviceTelemetry()
+        }
+
+        val fakeUpdate = AvailableUpdate(
+            tagName = "v1.3.0",
+            versionName = "1.3.0",
+            title = "PS5 Launcher v1.3.0",
+            releaseNotes = "Added new DualSense theme.",
+            htmlUrl = "https://github.com/DC3R/Android-PS5-Launcher/releases/tag/v1.3.0",
+            apkDownloadUrl = "https://example.com/PS5-Launcher.apk",
+            isRepoApiDownload = false
+        )
+
+        val fakeUpdater = object : AppUpdaterDataSource {
+            override val currentVersionName: String = "1.2.0"
+            override suspend fun checkForUpdate(githubToken: String): UpdateCheckResult =
+                UpdateCheckResult.UpdateAvailable(fakeUpdate)
+
+            override suspend fun downloadUpdateApk(
+                update: AvailableUpdate,
+                githubToken: String,
+                onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit
+            ): Result<String> {
+                onProgress(500_000L, 1_000_000L)
+                onProgress(1_000_000L, 1_000_000L)
+                return Result.success("/cache/updates/PS5-Launcher-v1.3.0.apk")
+            }
+        }
+
+        val vm = LauncherViewModel(
+            catalogDataSource = fakeCatalog,
+            stateStore = InMemoryLauncherStateStore(),
+            updaterDataSource = fakeUpdater,
+            clockMillis = { 1_700_000_000_000L },
+            mainDispatcher = dispatcher
+        )
+
+        // Auto-check on start finds v1.3.0 and shows the Home update banner
+        val afterCheck = vm.uiState.value.updateState
+        assertEquals(UpdateStatus.AVAILABLE, afterCheck.status)
+        assertTrue(afterCheck.showBanner)
+        assertTrue(afterCheck.hasUpdateAvailable)
+        assertEquals("1.3.0", afterCheck.availableUpdate?.versionName)
+
+        // Dismiss banner -> hides toast, keeps update badge available
+        vm.dismissUpdateBanner()
+        assertFalse(vm.uiState.value.updateState.showBanner)
+        assertTrue(vm.uiState.value.updateState.hasUpdateAvailable)
+
+        // Download & verify InstallApk effect emitted
+        var emittedEffect: LauncherEffect? = null
+        val job = launch(dispatcher) {
+            emittedEffect = vm.effects.first()
+        }
+        vm.downloadAvailableUpdate()
+        job.cancel()
+
+        assertEquals(UpdateStatus.READY_TO_INSTALL, vm.uiState.value.updateState.status)
+        assertEquals(
+            LauncherEffect.InstallApk("/cache/updates/PS5-Launcher-v1.3.0.apk"),
+            emittedEffect
+        )
     }
 
     private fun sampleRawApp(pkg: String, label: String, isGame: Boolean): RawInstalledApp {

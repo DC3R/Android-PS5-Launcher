@@ -4,8 +4,8 @@ An authentic **PlayStation 5 ("Prospero UI") Home Screen Launcher** for Android 
 
 ## Download & Install on Your Phone
 
-- **ZIP Download (Best for Edge / Custom Tabs — won't stall at 100%)**: [**Download `PS5-Launcher.zip` (v1.1.0 — 1.4 MB)**](https://github.com/DC3R/Android-PS5-Launcher/raw/main/releases/PS5-Launcher.zip) — open in Samsung **My Files → Downloads**, tap **Extract**, then tap **`PS5-Launcher.apk`**.
-- **Direct APK Link**: [**Download `PS5-Launcher.apk` (v1.1.0 — 1.4 MB)**](https://github.com/DC3R/Android-PS5-Launcher/raw/main/releases/PS5-Launcher.apk)
+- **ZIP Download (Best for Edge / Custom Tabs — won't stall at 100%)**: [**Download `PS5-Launcher.zip` (v1.2.0 — 1.4 MB)**](https://github.com/DC3R/Android-PS5-Launcher/raw/main/releases/PS5-Launcher.zip) — open in Samsung **My Files → Downloads**, tap **Extract**, then tap **`PS5-Launcher.apk`**.
+- **Direct APK Link**: [**Download `PS5-Launcher.apk` (v1.2.0 — 1.4 MB)**](https://github.com/DC3R/Android-PS5-Launcher/raw/main/releases/PS5-Launcher.apk)
 - **From the GitHub Mobile App**:
   1. Refresh the repo page and tap **`PS5-Launcher.zip`** link above *(or tap **Browse code** → **`releases`** → **`PS5-Launcher.zip`** → **`⋮`** → **Download**)*.
   2. Open **My Files → Downloads**, extract **`PS5-Launcher.zip`**, and tap **`PS5-Launcher.apk`** → **Install / Update** (enable *Install unknown apps* if prompted).
@@ -13,6 +13,10 @@ An authentic **PlayStation 5 ("Prospero UI") Home Screen Launcher** for Android 
 
 ## Highlights
 
+- **In-App GitHub Updater & Update Notifications (New in v1.2.0)**
+  - Automatically checks `DC3R/Android-PS5-Launcher` on GitHub for new releases every time you launch (throttled to every 6 hours) and shows a floating **Update Available** banner right on your Home screen plus a glowing cyan dot on the **Settings** icon.
+  - Tap the banner (or **Settings → App Updates (GitHub)**) to view release notes, download the new APK with a live progress bar, and launch the Android installer directly.
+  - Includes an optional **Private Repo GitHub Token** field in **Settings → App Updates** so updates work seamlessly even while this repository is private.
 - **One UI × PlayStation 5 Hybrid Home Layout (Default) + Classic PS5 Mode**
   - **One UI × PS5 Mode**: Samsung One UI 7-inspired frosted **Brief** card with glowing PlayStation orb, dual frosted **Pill Widgets** (PlayStation Blue Control Center/Battery pill + Glowing Quick-Play ring pill), clean **4-column squircle app grids** across swipeable `Home` / `Games` / `Media` pages, One UI page indicator dots (`⌂ • •`), swipe-up App Drawer, and a **4-slot Bottom Favorites Dock** (auto-populated with Messages, Edge/Browser, Phone & Camera, fully customizable via long-press).
   - **Classic PS5 Console Mode**: Switchable anytime in **Settings → Home Layout Style** for the widescreen PS5 horizontal tile ribbon & hero showcase.
